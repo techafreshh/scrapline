@@ -1448,11 +1448,16 @@ function frame(now: number): void {
   }
   if (world !== null) {
     updateNametags(nametags, {
-      players: world.players,
+      players: world.players.map((row, rowIndex) =>
+        rowIndex === 0
+          ? { ...row, protected: (row.protectionTicks ?? 0) > 0 }
+          : row,
+      ),
       camera,
       canvasW: LOGICAL_W,
       canvasH: LOGICAL_H,
       show: cachedShowNameTags,
+      localId: 0,
       localName: cachedProfile.name,
       localPalette: cachedProfile.palette,
     });

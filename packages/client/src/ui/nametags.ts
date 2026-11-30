@@ -274,6 +274,10 @@ export interface NametagPlayer {
   y: number;
   alive: boolean;
   crouching?: boolean;
+  /** Spawn-protection flag: mirrors `protectionTicks > 0` offline
+    (issue #418) or the snapshot protected bit online. Drives the
+    `data-protected` pulse on the self nodes; never gates visibility. */
+  protected?: boolean;
 }
 
 /** Per-frame values the binder reconciles into the overlay. */
@@ -283,6 +287,10 @@ export interface NametagsFrame {
   canvasW: number;
   canvasH: number;
   show: boolean;
+  /** Self identity: the local player id (offline 0, online the
+    session localId). Bots-only `show` gating and the HUD-guard cull
+    never apply to this id (issue #418). Defaults to 0 when absent. */
+  localId?: number | null;
   /** Local-name override for the id-0 tag (empty reads You). */
   localName?: string | null;
   /** Avatar-palette override tinting only the id-0 tag. */
@@ -383,6 +391,93 @@ export function tagColorFor(index: number, palette?: string | null): string {
 /** True for the local player's own tag (array index 0): brighter outline. */
 export function isOwnTag(index: number): boolean {
   return index === 0;
+}
+
+/** Edge-clamp margins for the self marker (issue #418): inside the
+  existing ±50 cull margin, outside sprite bounds. */
+export const SELF_CLAMP_X_PX = 8;
+export const SELF_CLAMP_Y_PX = 12;
+/** World px below the self sprite feet where the ground bracket sits. */
+export const SELF_GROUND_LIFT_PX = 4;
+
+/**
+ * Self id for a frame: the explicit local id when finite, else the
+ * offline local (id 0). Never index-based, never throws.
+ */
+export function selfIdFor(
+  frame: Pick<NametagsFrame, "localId"> | null | undefined,
+): number {
+  try {
+    const id = frame?.localId;
+    return typeof id === "number" && Number.isFinite(id) ? id : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** True when a player id is the frame's self (id-compared, issue #418). */
+export function isSelfTag(
+  id: number,
+  frame: Pick<NametagsFrame, "localId"> | null | undefined,
+): boolean {
+  return id === selfIdFor(frame);
+}
+
+/**
+ * Clamp a self anchor into `[8, W-8] x [12, H-12]` so the marker
+ * stays visible at the screen edge instead of culling (issue #418).
+ * Non-finite inputs pass through untouched; never throws.
+ */
+export function clampSelfToView(
+  x: number,
+  y: number,
+  canvasW: number,
+  canvasH: number,
+): { x: number; y: number } {
+  try {
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(canvasW) ||
+      !Number.isFinite(canvasH) ||
+      canvasW <= 0 ||
+      canvasH <= 0
+    ) {
+      return { x, y };
+    }
+    return {
+      x: Math.min(Math.max(x, SELF_CLAMP_X_PX), canvasW - SELF_CLAMP_X_PX),
+      y: Math.min(Math.max(y, SELF_CLAMP_Y_PX), canvasH - SELF_CLAMP_Y_PX),
+    };
+  } catch {
+    return { x, y };
+  }
+}
+
+/**
+ * Protection attribute value for a self row: `"true"` only while
+ * spawn-protected, so CSS animates the pulse and headless probes
+ * observe a stable attribute (issue #418). Pure.
+ */
+export function selfPulseFor(protectedFlag?: boolean | null): string {
+  return protectedFlag === true ? "true" : "false";
+}
+
+/**
+ * Self tag text: the server roster wins when it names the id
+ * (issue #217), else the persisted pilot name or `You` — never the
+ * bot-name pool, whatever the self id is (issue #418). Pure.
+ */
+export function selfTagTextFor(
+  id: number,
+  localName?: string | null,
+  names?: NametagsFrame["names"],
+): string {
+  const hit = rosterNameFor(names, id);
+  if (hit !== null) {
+    return hit;
+  }
+  return playerName(0, localName);
 }
 
 /**
@@ -532,11 +627,16 @@ function clearTags(container: unknown): void {
 }
 
 /**
- * Reconcile the overlay to one frame: when the setting is off the
- * container hides with zero tag nodes; otherwise every alive onscreen
- * player gets one `.nametag` child (`data-player` id, `own` only for
- * index 0) positioned above the head, while dead/offscreen players
- * keep no node. Missing containers are no-ops.
+ * Reconcile the overlay to one frame. Bots earn one `.nametag` child
+ * (`data-player` id, `own` only for index 0) positioned above the head
+ * while the setting is on, the player is alive, and the anchor
+ * projects onscreen outside the HUD corner bands; dead/offscreen/
+ * guarded bots keep no node. The self id (issue #418) always
+ * reconciles while alive — skipping the `show` gate, the offscreen
+ * cull (clamped to the edge instead), and the HUD-guard cull — as a
+ * `nametag own self` head tag plus a `.self-marker` feet bracket
+ * (`self-ground-<id>`), both stamped `data-self` and `data-protected`.
+ * Missing containers are no-ops.
  */
 export function updateNametags(
   handles: NametagsHandles | null | undefined,
@@ -549,8 +649,8 @@ export function updateNametags(
   if (container === null) {
     return;
   }
-  if (frame.show !== true || frame.camera === null) {
-    // OFF (or no camera yet): zero visible tags, container hidden.
+  if (frame.camera === null) {
+    // No camera yet: zero visible tags, container hidden.
     clearTags(container);
     return;
   }
@@ -600,13 +700,17 @@ export function updateNametags(
   // HUD corner-band guard (issue #385): anchors inside an expanded
   // cluster rect stay hidden so tags never overlap the status plate.
   // Null on fake docs or a hidden HUD, where tags show like before.
+  // The self id is exempt (issue #418): it clamps to the edge and
+  // paints above terrain instead of hiding.
   const hudGuard = buildHudGuard(container, frame.canvasW, frame.canvasH);
+  const selfId = selfIdFor(frame);
   for (let index = 0; index < frame.players.length; index += 1) {
     const player = frame.players[index] as NametagPlayer | undefined;
-    if (
-      player === undefined ||
-      !shouldShowTag(frame.show, player.alive, frame.camera)
-    ) {
+    if (player === undefined || player.alive !== true) {
+      continue;
+    }
+    const self = player.id === selfId;
+    if (!self && !shouldShowTag(frame.show, player.alive, frame.camera)) {
       continue;
     }
     const key = String(player.id);
@@ -617,42 +721,58 @@ export function updateNametags(
     const height = player.crouching
       ? PLAYER_CROUCH_HEIGHT
       : PLAYER_HEIGHT;
-    const point = projectCamera(
+    const projected = projectCamera(
       cam,
       frame.canvasW,
       frame.canvasH,
       player.x + PLAYER_WIDTH / 2,
       player.y - NAMETAG_LIFT_PX - (PLAYER_HEIGHT - height),
     );
-    // Cull tags projected outside the view (plus a small margin so
-    // edge-hugging players keep their label until fully out).
-    if (
-      !Number.isFinite(point.x) ||
-      !Number.isFinite(point.y) ||
-      point.x < -50 ||
-      point.y < -50 ||
-      point.x > frame.canvasW + 50 ||
-      point.y > frame.canvasH + 50
-    ) {
-      continue;
-    }
-    // HUD corner-band cull (issue #385): drop the anchor (and any
-    // stale node via the seen-set below) instead of painting over
-    // the status plate. Fake docs and hidden HUDs guard null.
-    if (hudGuard !== null) {
-      let inside = false;
+    let point = projected;
+    if (self) {
+      // Always-on self: clamp to the edge instead of culling.
       try {
-        inside = hudGuard(point.x, point.y) === true;
+        const clamped = clampSelfToView(
+          projected.x,
+          projected.y,
+          frame.canvasW,
+          frame.canvasH,
+        );
+        point = { x: clamped.x, y: clamped.y } as typeof projected;
       } catch {
-        // Hostile guard: keep the anchor visible like before.
+        // Hostile clamp: the raw anchor still labels the player.
       }
-      if (inside) {
-        try {
-          seen.delete(key);
-        } catch {
-          // Set-less shims: the removal pass below still hides it.
-        }
+    } else {
+      // Cull tags projected outside the view (plus a small margin so
+      // edge-hugging players keep their label until fully out).
+      if (
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        point.x < -50 ||
+        point.y < -50 ||
+        point.x > frame.canvasW + 50 ||
+        point.y > frame.canvasH + 50
+      ) {
         continue;
+      }
+      // HUD corner-band cull (issue #385): drop the anchor (and any
+      // stale node via the seen-set below) instead of painting over
+      // the status plate. Fake docs and hidden HUDs guard null.
+      if (hudGuard !== null) {
+        let inside = false;
+        try {
+          inside = hudGuard(point.x, point.y) === true;
+        } catch {
+          // Hostile guard: keep the anchor visible like before.
+        }
+        if (inside) {
+          try {
+            seen.delete(key);
+          } catch {
+            // Set-less shims: the removal pass below still hides it.
+          }
+          continue;
+        }
       }
     }
     let node: unknown = existing.get(key) ?? null;
@@ -673,19 +793,85 @@ export function updateNametags(
       }
       existing.set(key, node);
     }
-    const wantClass = isOwnTag(index) ? "nametag own" : "nametag";
+    const wantClass = self
+      ? "nametag own self"
+      : isOwnTag(index)
+        ? "nametag own"
+        : "nametag";
     if (readAttr(node, "class") !== wantClass) {
       writeAttr(node, "class", wantClass);
     }
-    const wantText = tagTextFor(player.id, frame.localName, frame.names);
+    const wantText = self
+      ? selfTagTextFor(player.id, frame.localName, frame.names)
+      : tagTextFor(player.id, frame.localName, frame.names);
     if (readText(node) !== wantText) {
       writeText(node, wantText);
     }
-    paintTag(node, tagColorFor(index, frame.localPalette));
+    if (self) {
+      writeAttr(node, "data-self", "true");
+      writeAttr(node, "data-protected", selfPulseFor(player.protected));
+    }
+    // Local team colour only for self; bots keep their index colour.
+    paintTag(node, self ? tagColorFor(0, frame.localPalette) : tagColorFor(index, frame.localPalette));
     placeTag(node, point.x, point.y);
     setDisplay(node, "");
+    if (self) {
+      // Feet-anchored ground bracket (issue #418): team-coloured
+      // chevron riding above terrain at the edge-clamped feet anchor,
+      // never over the aim point. Removed with the tag on death.
+      const markerKey = `self-ground-${key}`;
+      seen.add(markerKey);
+      let marker: unknown = existing.get(markerKey) ?? null;
+      if (marker === null) {
+        if (create === null || append === null) {
+          continue;
+        }
+        try {
+          marker = create("div");
+        } catch {
+          continue;
+        }
+        writeAttr(marker, "data-player", markerKey);
+        try {
+          append(marker);
+        } catch {
+          continue;
+        }
+        existing.set(markerKey, marker);
+      }
+      if (readAttr(marker, "class") !== "self-marker") {
+        writeAttr(marker, "class", "self-marker");
+      }
+      writeAttr(marker, "data-self", "true");
+      writeAttr(marker, "aria-hidden", "true");
+      writeAttr(marker, "data-protected", selfPulseFor(player.protected));
+      paintTag(marker, tagColorFor(0, frame.localPalette));
+      try {
+        const feet = projectCamera(
+          cam,
+          frame.canvasW,
+          frame.canvasH,
+          player.x + PLAYER_WIDTH / 2,
+          player.y + height + SELF_GROUND_LIFT_PX,
+        );
+        const clampedFeet = clampSelfToView(
+          feet.x,
+          feet.y,
+          frame.canvasW,
+          frame.canvasH,
+        );
+        placeTag(marker, clampedFeet.x, clampedFeet.y);
+      } catch {
+        // Projection faults: the tag above still marks the player.
+      }
+      setDisplay(marker, "");
+    }
   }
-  // Drop nodes for dead, duplicate, or offscreen players.
+  // Drop nodes for dead, duplicate, offscreen, or guarded players.
+  // A dead self drops both the tag and its ground bracket.
+  if (seen.size === 0) {
+    setDisplay(container, "none");
+  }
   if (remove !== null) {
     for (const [key, node] of existing) {
       if (!seen.has(key)) {

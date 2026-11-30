@@ -164,6 +164,37 @@
 .nametag {
   border-left: 3px solid;
 }
+/* Self marker (issue #418): the local head tag keeps the team rail
+  and trails its chevron in the binder-painted team colour, while the
+  feet ground bracket pulses only while spawn-protected. Token
+  variables only — no module-border, stacking, or image rules
+  (issues #317/#270 contracts untouched). */
+#stage .nametag.self,
+.nametag.self {
+  border-left: 3px solid;
+}
+#stage .nametag.self::after,
+.nametag.self::after {
+  color: currentColor;
+}
+#stage .self-marker,
+.self-marker {
+  border-left: 3px solid;
+}
+#stage .nametag.self[data-protected="true"],
+.nametag.self[data-protected="true"],
+#stage .self-marker[data-protected="true"],
+.self-marker[data-protected="true"] {
+  animation: self-protected-pulse 0.6s ease-in-out infinite alternate;
+}
+@keyframes self-protected-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
 /* HP fill plus damage flash and own-kill highlight (issue #318): the
   HP bar fills from the success token and flashes the warm token while
   hurt; the local player's kill-feed entries read cyan with a

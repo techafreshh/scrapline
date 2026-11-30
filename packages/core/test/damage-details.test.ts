@@ -33,6 +33,8 @@ describe("damage details", () => {
     expect(detail.victimId).toBe(world.players[1].id);
     expect(detail.shooter).toBe(0);
     expect(detail.shooterId).toBe(world.players[0].id);
+    // Recorded HP dealt (issue #417): pistol body hit deals 20.
+    expect(detail.amount).toBe(20);
     // Pellet endpoint: the victim box entry, level with the shooter center.
     const mx = world.players[0].x + PLAYER_WIDTH / 2;
     const my = world.players[0].y + PLAYER_HEIGHT / 2;

@@ -12,10 +12,12 @@ import {
   IMPACT_MINOR,
   SPARKS_MINOR,
   hitBurstTierFor,
+  hitKickForDamage,
   hitTraumaFor,
   isLocalDamage,
   shouldPlayHitBundle,
 } from "../src/hud/hitFeedback";
+import { addCappedTrauma, createCamera } from "../src/renderer/camera";
 import {
   SPARKS_PER_HIT,
   spawnSparks,
@@ -28,11 +30,11 @@ import {
 } from "../src/fx/particles";
 
 function localDamageAt(x: number, y: number): DamageDetail {
-  return { victim: 0, victimId: 0, x, y, shooter: 1, shooterId: 1 };
+  return { victim: 0, victimId: 0, amount: 11, x, y, shooter: 1, shooterId: 1 };
 }
 
 function remoteDamageAt(x: number, y: number): DamageDetail {
-  return { victim: 2, victimId: 2, x, y, shooter: 1, shooterId: 1 };
+  return { victim: 2, victimId: 2, amount: 11, x, y, shooter: 1, shooterId: 1 };
 }
 
 describe("HIT_FEEDBACK_WINDOW_MS", () => {
@@ -109,12 +111,42 @@ describe("hitTraumaFor", () => {
   });
 });
 
+describe("hitKickForDamage", () => {
+  it("scales the bundle kick by damage at full HP", () => {
+    // SMG chip rattles, sniper bodyshot kicks (issue #417).
+    expect(hitKickForDamage(11, 100)).toBeCloseTo(0.5 * (11 / 60), 9);
+    expect(hitKickForDamage(95, 100)).toBeCloseTo(0.5, 9);
+    expect(hitKickForDamage(60, 100)).toBeCloseTo(0.5, 9);
+    expect(hitKickForDamage(200, 100)).toBeCloseTo(0.5, 9);
+  });
+
+  it("floors the kick to the loud tier at critical HP", () => {
+    expect(hitKickForDamage(11, 10)).toBe(HIT_TRAUMA_CRITICAL);
+    expect(hitKickForDamage(95, 10)).toBeCloseTo(0.5, 9);
+  });
+
+  it("keeps sustained SMG bundles at or under 0.4 trauma", () => {
+    const cam = createCamera(1280, 640);
+    // Worst case: every bundle lands with no decay between them.
+    for (let i = 0; i < 50; i += 1) {
+      addCappedTrauma(cam, hitKickForDamage(11, 100));
+    }
+    expect(cam.trauma).toBeLessThanOrEqual(0.4);
+  });
+
+  it("reads 0 for garbage damage outside the critical tier", () => {
+    expect(hitKickForDamage(0, 100)).toBe(0);
+    expect(hitKickForDamage(NaN, 100)).toBe(0);
+    expect(hitKickForDamage(undefined, 100)).toBe(0);
+  });
+});
+
 describe("isLocalDamage", () => {
   it("flags the local victim and ignores remote, prop, and null hits", () => {
     expect(isLocalDamage(localDamageAt(0, 0))).toBe(true);
     expect(isLocalDamage(remoteDamageAt(0, 0))).toBe(false);
     expect(
-      isLocalDamage({ victim: -1, victimId: -1, x: 0, y: 0, shooter: 0, shooterId: 0 }),
+      isLocalDamage({ victim: -1, victimId: -1, amount: 11, x: 0, y: 0, shooter: 0, shooterId: 0 }),
     ).toBe(false);
     expect(isLocalDamage(null)).toBe(false);
     expect(isLocalDamage(undefined)).toBe(false);
@@ -136,7 +168,7 @@ describe("hitBurstTierFor", () => {
     expect(hitBurstTierFor(remoteDamageAt(0, 0), 100, 0)).toBe("full");
     expect(
       hitBurstTierFor(
-        { victim: -1, victimId: -1, x: 0, y: 0, shooter: 0, shooterId: 0 },
+        { victim: -1, victimId: -1, amount: 11, x: 0, y: 0, shooter: 0, shooterId: 0 },
         100,
         0,
       ),

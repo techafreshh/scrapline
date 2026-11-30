@@ -82,8 +82,10 @@ import {
   DEFAULT_SHOW_NAME_TAGS,
   DEFAULT_VOLUME,
   loadQuality,
+  loadShake,
   loadShowNameTags,
   parseVolume,
+  shakeScaleFor,
   saveFullscreen,
   saveMusicVolume,
   saveQuality,
@@ -192,6 +194,7 @@ import {
   currentRendererResolution,
 } from "./view/resize";
 import {
+  addCappedTrauma,
   addTrauma,
   cameraTarget,
   createCamera,
@@ -226,7 +229,7 @@ import {
   updateHud,
   type HudHandles,
 } from "./hud/hud";
-import { hitTraumaFor, shouldPlayHitBundle } from "./hud/hitFeedback";
+import { hitKickForDamage, shouldPlayHitBundle } from "./hud/hitFeedback";
 import { updateAmmo } from "./ui/ammo";
 import {
   buildNametags,
@@ -920,6 +923,21 @@ let hudFrame = 0;
 const menu = document.getElementById("menu");
 const playButton = document.getElementById("play");
 
+/**
+ * Cached shake comfort multiplier: frame() runs at 60 Hz, so the
+ * persisted level is read once at boot (plus on toggle/match-start)
+ * instead of hitting synchronous storage on every frame.
+ */
+let cachedShakeScale = 1;
+/** Re-read the persisted shake level into the frame-loop cache. */
+function refreshShakeScale(): void {
+  try {
+    cachedShakeScale = shakeScaleFor(loadShake(storage));
+  } catch {
+    // Storage unreadable: keep the previous cached value.
+  }
+}
+
 /** Ease the shared camera toward the local player plus aim look-ahead. */
 function updateCameraFromLocal(dtSeconds: number): void {
   if (world === null || camera === null) {
@@ -929,6 +947,10 @@ function updateCameraFromLocal(dtSeconds: number): void {
   if (local === undefined) {
     return;
   }
+  // Comfort scale rides the shared camera (issue #417): Off zeroes
+  // the offset in updateCamera, Reduced halves it. Set per frame so
+  // mid-session toggles land without touching storage in the loop.
+  camera.shakeScale = cachedShakeScale;
   const height = local.crouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
   const target = cameraTarget(
     local.x + PLAYER_WIDTH / 2,
@@ -1084,7 +1106,13 @@ function stepOnce(): string[] {
         playGrunt();
         flashHpDamage(document);
         if (camera !== null) {
-          addTrauma(camera, hitTraumaFor(postFocus?.hp));
+          // Damage-scaled, sustained-capped kick (issue #417): chip
+          // damage rattles instead of stacking trauma to 1.0, while a
+          // heavy hit still kicks (critical HP keeps the loud tier).
+          addCappedTrauma(
+            camera,
+            hitKickForDamage(damage.amount, postFocus?.hp),
+          );
         }
       }
     }
@@ -1864,6 +1892,8 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
   // persisted name-tag flag at match start; steady-state frames use the
   // cache without touching storage.
   refreshShowNameTags();
+  // Same backstop for the shake comfort level (issue #417).
+  refreshShakeScale();
   // Menu profile edits land in storage via the binder; re-read them here
   // so the opening nametags already carry the fresh pilot name.
   refreshCachedProfile();
@@ -1942,6 +1972,8 @@ const settingsBinder = bindSettings(document, storage);
 // persisted default/ON fallback is captured here, before the first
 // frame() — the 60 Hz loop below never touches storage itself.
 refreshShowNameTags();
+// Seed the frame-loop shake comfort cache once at boot (issue #417).
+refreshShakeScale();
 // Local profile editor plus the `Lv N` menu badge (issue #210): prefill
 // from storage, persist edits, repaint the badge, and keep the
 // frame-loop cache fresh via the change callback. Never gates boot.
@@ -2162,6 +2194,16 @@ const nametagsButton = document.getElementById("btn-nametags");
 if (nametagsButton instanceof HTMLButtonElement) {
   nametagsButton.addEventListener("click", () => {
     refreshShowNameTags();
+  });
+}
+// The shake button owns storage + label (bindSettings); refresh the
+// frame-loop cache after every toggle (issue #417). Attached after
+// bindSettings, so the binder-owned toggle (which persists
+// synchronously) has already run and the next frame sees it.
+const shakeButton = document.getElementById("btn-shake");
+if (shakeButton instanceof HTMLButtonElement) {
+  shakeButton.addEventListener("click", () => {
+    refreshShakeScale();
   });
 }
 if (volumeSlider instanceof HTMLInputElement) {

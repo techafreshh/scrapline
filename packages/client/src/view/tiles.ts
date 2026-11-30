@@ -15,6 +15,13 @@ export const ONEWAY_PLANK_H = 8;
 export const BOUNCE_PAD_H = 8;
 /** Backwall brightness as a fraction of the solid base (60%). */
 export const BACKWALL_BRIGHTNESS = 0.6;
+/** Backwall de-noise: vector dim factor at paint time (issue #421). The
+ * palette entries stay at 60% (theme tests pin them) while the
+ * renderer multiplies once more, so the play layer reads in front. */
+export const BACKWALL_DENOISE_DIM = 0.75;
+/** Backwall de-noise: pack-sprite overlay alpha (issue #421). The flat
+ * vector quad stays opaque while the busy vendor pattern fades. */
+export const BACKWALL_PATTERN_ALPHA = 0.35;
 /** Backwall render order (drawn behind the playfield). */
 export const BACKWALL_Z = 0;
 /** Solid render order (drawn above the backwall). */
@@ -610,4 +617,44 @@ export function collectTileLayers(
     backwallCount: backwalls.length,
     oneWayCount: oneWays.length,
   };
+}
+
+/** Split a Pixi hex into 8-bit channels (local, no theme import). */
+function backwallChannels(hex: number): { r: number; g: number; b: number } {
+  const h = Math.floor(Number(hex));
+  if (!Number.isFinite(h)) {
+    return { r: 0, g: 0, b: 0 };
+  }
+  return { r: (h >> 16) & 0xff, g: (h >> 8) & 0xff, b: h & 0xff };
+}
+
+/**
+ * Denoised backwall hex: the palette backwall multiplied once more by
+ * BACKWALL_DENOISE_DIM at paint time (issue #421). The palette stays
+ * at 60% for the theme tests while the painted quad drops to ~45%,
+ * so the backwall pattern contrast falls and solids read in front.
+ * Pure.
+ */
+export function denoisedBackwallHex(hex: number): number {
+  const { r, g, b } = backwallChannels(hex);
+  const dim = (c: number): number =>
+    Math.min(255, Math.max(0, Math.round(c * BACKWALL_DENOISE_DIM)));
+  return ((dim(r) & 0xff) << 16) | ((dim(g) & 0xff) << 8) | (dim(b) & 0xff);
+}
+
+/**
+ * Denoised backwall CSS twin of denoisedBackwallHex (issue #421).
+ * Corrupt input falls back to black so bad data never crashes paint.
+ * Pure.
+ */
+export function denoisedBackwallCss(css: unknown): string {
+  if (typeof css === "string") {
+    const m = css.trim().match(/^#([0-9a-fA-F]{6})$/);
+    if (m?.[1] !== undefined) {
+      const hex = Number.parseInt(m[1], 16);
+      const dimmed = denoisedBackwallHex(hex);
+      return `#${dimmed.toString(16).padStart(6, "0")}`;
+    }
+  }
+  return "#000000";
 }

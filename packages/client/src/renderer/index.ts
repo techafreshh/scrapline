@@ -98,8 +98,11 @@ import {
   ONEWAY_Z,
   SOLID_TILE_H,
   SOLID_Z,
+  BACKWALL_PATTERN_ALPHA,
   capMarksFor,
   collectTileLayers,
+  denoisedBackwallCss,
+  denoisedBackwallHex,
   resolveTileTheme,
   type ExposedEdges,
   type TileCell,
@@ -162,6 +165,9 @@ import {
   CHARACTER_H,
   CHARACTER_W,
   CROUCH_SQUASH,
+  PLAYER_KEYLINE_CSS,
+  PLAYER_KEYLINE_HEX,
+  PLAYER_KEYLINE_PAD,
   VISOR_CSS,
   characterParts,
 } from "../view/character";
@@ -1874,10 +1880,13 @@ function paintTilesPixi(
   theme: TileTheme,
   padSquash: number = 1,
 ): void {
-  // Backwall quads behind the playfield at 60% brightness (z 0).
+  // Backwall quads behind the playfield, de-noised (issue #421): the
+  // palette 60% quad dims once more to ~45% so the busy vendor pattern
+  // and the play layer separate at a glance. The palette entries stay
+  // at 60% for the theme tests; only the painted quad dims.
   for (const cell of layers.backwalls) {
     graphics.rect(px(cell.tx * TILE_SIZE), py(cell.ty * TILE_SIZE), tileSize + 1, tileSize + 1);
-    graphics.fill(theme.backwallHex);
+    graphics.fill(denoisedBackwallHex(theme.backwallHex));
   }
   // Solid tiles: full-bleed base first so shared joins overpaint the
   // seam, then edge/depth/highlight only on exposed sides (internal
@@ -1980,7 +1989,7 @@ function paintTiles2D(
   padSquash: number = 1,
 ): void {
   for (const cell of layers.backwalls) {
-    ctx.fillStyle = theme.backwall;
+    ctx.fillStyle = denoisedBackwallCss(theme.backwall);
     ctx.fillRect(px(cell.tx * TILE_SIZE), py(cell.ty * TILE_SIZE), tileSize + 1, tileSize + 1);
   }
   const highlightH = HIGHLIGHT_PX * scale;
@@ -2081,15 +2090,26 @@ function paintTileSprites2D(
   layers: LayerCounts,
   themeName: string,
 ): void {
-  for (const cell of layers.backwalls) {
-    paintTileSprite(
-      ctx,
-      tileSpriteKey("backwall", themeName),
-      px(cell.tx * TILE_SIZE),
-      py(cell.ty * TILE_SIZE),
-      tileSize + 1,
-      themeName,
-    );
+  // Backwall pattern de-noise (issue #421): the vendor backwall art
+  // fades to BACKWALL_PATTERN_ALPHA over the dimmed vector quad, so
+  // the busy wall pattern contrast falls and solids read in front.
+  if (layers.backwalls.length > 0) {
+    const prevAlpha = ctx.globalAlpha;
+    try {
+      ctx.globalAlpha = prevAlpha * BACKWALL_PATTERN_ALPHA;
+      for (const cell of layers.backwalls) {
+        paintTileSprite(
+          ctx,
+          tileSpriteKey("backwall", themeName),
+          px(cell.tx * TILE_SIZE),
+          py(cell.ty * TILE_SIZE),
+          tileSize + 1,
+          themeName,
+        );
+      }
+    } finally {
+      ctx.globalAlpha = prevAlpha;
+    }
   }
   for (const cell of layers.solids) {
     paintTileSprite(
@@ -2316,6 +2336,22 @@ function paintFramePixi(
     graphics.circle(px(proj.x), py(proj.y), Math.max(2, 2 * cam.scale));
     graphics.fill(proj.kind === "grenade" ? 0xa3e635 : 0xf97316);
   }
+  // Dark keyline/rim (issue #421): a near-black backing plate slightly
+  // larger than each player box, painted on the world graphics behind
+  // the per-index container nodes so the silhouette separates from
+  // every platform base at >= 3:1 WCAG contrast. Mirrors the canvas2d
+  // backing plate in drawCharacter2D; the node sprite covers the inner
+  // area and leaves the rim visible on all sides.
+  for (const p of frame.players) {
+    const padS = PLAYER_KEYLINE_PAD * cam.scale;
+    graphics.rect(
+      px(p.x) - padS,
+      py(p.y) - padS,
+      p.w * cam.scale + padS * 2,
+      p.h * cam.scale + padS * 2,
+    );
+    graphics.fill(PLAYER_KEYLINE_HEX);
+  }
   // Player bodies live in per-index Pixi container nodes (synced in
   // createRenderer); the immediate pass keeps only the jet-flame flicker
   // below the feet while thrusting.
@@ -2469,6 +2505,18 @@ function drawCharacter2D(
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(scale, scale * figureSquash);
+  // Dark keyline/rim (issue #421): a near-black backing plate slightly
+  // larger than the player box, painted under the sprite/vector body on
+  // both backends so the silhouette separates from every platform base
+  // at >= 3:1 WCAG contrast on kilima, dune, and frostbite. The pad is
+  // local-px so it scales with zoom and survives hurt/victim flashes.
+  ctx.fillStyle = PLAYER_KEYLINE_CSS;
+  ctx.fillRect(
+    -PLAYER_KEYLINE_PAD,
+    -PLAYER_KEYLINE_PAD,
+    p.w + PLAYER_KEYLINE_PAD * 2,
+    p.h + PLAYER_KEYLINE_PAD * 2,
+  );
   // Sprite body: tinted `platformer-characters` card scaled to the player
   // box (roster cyan locally, warm for enemies, dark outlines kept). The
   // arm/weapon anchor stays at ARM_PIVOT so the rotated gun below lands

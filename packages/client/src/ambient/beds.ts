@@ -112,13 +112,13 @@ export function createAmbientBed(): AmbientBed {
 export const AMBIENT_MOTE_CAP = 320;
 /** Hard cap on live birds (kilima cruises a pair). */
 export const AMBIENT_BIRD_CAP = 3;
-/** kilima dust life in draws (one spawn every other draw ~= 80 live, issue #419). */
+/** kilima dust life in draws (one spawn every third draw ~= 53 live, issue #421). */
 export const AMBIENT_DUST_TTL = 160;
-/** frostbite snowfall flakes per spawn (spawned every other draw ~= 150 live, issue #419). */
-export const AMBIENT_SNOW_PER_DRAW = 2;
+/** frostbite snowfall flakes per spawn (spawned every other draw ~= 75 live, issue #421). */
+export const AMBIENT_SNOW_PER_DRAW = 1;
 /** frostbite snowfall life in draws (well past the 2s probe window). */
 export const AMBIENT_SNOW_TTL = 150;
-/** dune shimmer/streak life in draws (one per draw, alternating ~= 110 live, issue #419). */
+/** dune shimmer/streak life in draws (one per every other draw, alternating ~= 55 live, issue #421). */
 export const AMBIENT_DUNE_TTL = 110;
 /** Bird cruise: cross (viewW + margin) in this many draws (~3.5s). */
 export const AMBIENT_BIRD_CROSS_DRAWS = 210;
@@ -137,9 +137,9 @@ export const AMBIENT_STREAK_H = 2;
 /** Aurora shimmer period in ms (a 2.6s loop the probes can straddle). */
 export const AURORA_SHIMMER_PERIOD_MS = 2600;
 /** Aurora shimmer base alpha (fullscreen-width bands, frostbite only). */
-export const AURORA_SHIMMER_BASE = 0.2;
+export const AURORA_SHIMMER_BASE = 0.14;
 /** Aurora shimmer swing (bands breathe base +/- swing). */
-export const AURORA_SHIMMER_AMP = 0.1;
+export const AURORA_SHIMMER_AMP = 0.07;
 /** kilima dust paint (pale tan, translucent). */
 export const AMBIENT_DUST_HEX = 0xd6c48f;
 /** kilima dust paint as CSS. */
@@ -298,10 +298,11 @@ export function updateAmbientBed(
   const y0 = camY - viewH / 2 - m;
   const y1 = camY + viewH / 2 + m;
   if (theme === "kilima") {
-    // Halved dust rate (issue #419): one mote every other draw,
-    // center-weighted so the haze reads near the fight, not on
-    // every tile.
-    if (tick % 2 === 0) {
+    // De-noised dust rate (issue #421): one mote every third draw,
+    // center-weighted so the haze reads near the fight with empty
+    // space elsewhere for the eye to rest. Alpha steps down so the
+    // play layer separates from the backdrop.
+    if (tick % 3 === 0) {
       const fx = spawnSpread01(
         ambientHash01(tick * 3 + 7),
         ambientHash01(tick * 5 + 71),
@@ -320,7 +321,7 @@ export function updateAmbientBed(
         size: 2,
         color: AMBIENT_DUST_HEX,
         css: AMBIENT_DUST_CSS,
-        alpha: 0.4,
+        alpha: 0.28,
         sway: 0.25,
         phase: ambientHash01(tick * 17 + 3) * Math.PI * 2,
         kind: "dust",
@@ -346,10 +347,13 @@ export function updateAmbientBed(
       });
     }
   } else if (theme === "dune") {
-    // Alternating shimmer/streak (issue #419): one mote per draw,
-    // center-weighted, so the heat reads near the fight instead of
-    // blanketing the map.
-    if (tick % 2 === 0) {
+    // De-noised heat (issue #421): one mote every other draw,
+    // alternating shimmer/streak on the spawned draws, so the heat
+    // reads near the fight instead of blanketing the map. Alphas step
+    // down so streaks stop competing with gameplay.
+    if (tick % 2 !== 0) {
+      // Odd draws rest: empty space for the eye between heat motes.
+    } else if ((Math.floor(tick / 2) % 2) === 0) {
       bed.motes.push({
         x:
           x0 +
@@ -366,7 +370,7 @@ export function updateAmbientBed(
         size: 2,
         color: AMBIENT_SHIMMER_HEX,
         css: AMBIENT_SHIMMER_CSS,
-        alpha: 0.32,
+        alpha: 0.22,
         sway: 0.3,
         phase: ambientHash01(tick * 23 + 51) * Math.PI * 2,
         kind: "shimmer",
@@ -394,15 +398,16 @@ export function updateAmbientBed(
         size: AMBIENT_STREAK_LEN,
         color: AMBIENT_STREAK_HEX,
         css: AMBIENT_STREAK_CSS,
-        alpha: 0.65,
+        alpha: 0.45,
         sway: 0,
         phase: 0,
         kind: "streak",
       });
     }
   } else {
-    // Halved snowfall (issue #419): two flakes every other draw along
+    // De-noised snowfall (issue #421): one flake every other draw along
     // the top edge, center-weighted, falling with a lateral sway.
+    // Alpha steps down so flakes read as depth, not speckle.
     if (tick % 2 === 0) {
       for (let k = 0; k < AMBIENT_SNOW_PER_DRAW; k += 1) {
         bed.motes.push({
@@ -421,7 +426,7 @@ export function updateAmbientBed(
           size: 2,
           color: AMBIENT_SNOW_HEX,
           css: AMBIENT_SNOW_CSS,
-          alpha: 0.95,
+          alpha: 0.7,
           sway: 0.5,
           phase: ambientHash01(tick * 29 + k * 113 + 99) * Math.PI * 2,
           kind: "snow",

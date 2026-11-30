@@ -1802,6 +1802,20 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
   } catch {
     // Headless/shorn theme store: the renderer falls back to __game.theme.
   }
+  // Theme-scoped DOM dressing (issue #425): the pad-label rings and
+  // menu-adjacent glows ride the per-theme accent tokens below, so the
+  // DOM layer matches the graded pack art per arena. Best-effort: a
+  // shorn stage keeps the default (kilima) token values.
+  try {
+    const stage = document.getElementById("stage");
+    const name = String(parsed.map ?? "kilima").trim().toLowerCase();
+    stage?.setAttribute(
+      "data-theme",
+      name === "dune" || name === "frostbite" ? name : "kilima",
+    );
+  } catch {
+    // Stage theming best-effort only.
+  }
   window.__game = seedGame("playing", parsed.bots + 1, parsed.map);
   const seed = matchSeedFromUrl() ?? Math.floor(Math.random() * SEED_RANGE);
   try {

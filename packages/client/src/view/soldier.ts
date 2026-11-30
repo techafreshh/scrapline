@@ -12,14 +12,23 @@
 // soldier.crouch, soldier.fall, soldier.dead); the run cycle resolves
 // through ../render/soldier.ts so both modules name the same pack art.
 import { BARREL_LENGTH, barrelEndpoint } from "../renderer/index";
-import { teamColor, teamCss } from "./character";
+import {
+  ARM_PIVOT as EQUIPMENT_ARM_PIVOT,
+  CHARACTER_H as EQUIPMENT_BOX_H,
+  CHARACTER_W as EQUIPMENT_BOX_W,
+  CROUCH_SQUASH,
+  teamColor,
+  teamCss,
+} from "./character";
 import type { WeaponId } from "../../../core/src/weapons";
 import { DEAD_LIFT_PX, DEAD_SPLAY_PX, TUCK_IN_PX, TUCK_UP_PX } from "./anim";
 import {
   SOLDIER_PACK as SOLDIER_SPRITE_PACK,
   soldierRunKey as spriteRunKey,
+  SOLDIER_SPRITE_SIZE,
   soldierSpriteKey as spriteTextureKey,
 } from "../render/soldier";
+import { botSetForPlayer } from "../render/bots";
 
 /** Animated soldier frame ids (one atlas card each). The fall card is
  * the committed soldier.fall art, shared with the hurt flinch: airborne
@@ -375,4 +384,162 @@ export function soldierLegOffset(
     default:
       return { dx: 0, dy: side * swing };
   }
+}
+
+/**
+ * Equipped-soldier overlay model (issue #425): every match soldier reads
+ * as kitted, not naked, through a helmet cap over the head plus a
+ * jetpack body behind the torso. Both backends paint the same two
+ * local-px rects (canvas2d vectors in drawCharacter2D, Pixi card-bake in
+ * tintedSoldierFor), so equipment survives the vector/sprite swap by
+ * construction. The held weapon (per-weapon gun + icon well) is the
+ * third equipment read and already paints on both backends. The
+ * pauldron is deliberately omitted: under 4px at the 26px box width, the
+ * pose cards already carry the shoulder read.
+ */
+/** Equipment silhouette variant: local kit vs the two enemy families. */
+export type EquipmentVariant = "local" | "enemy-a" | "enemy-b";
+
+/**
+ * Equipment variant for a player index: 0 reads local (the locker
+ * palette wins through soldierAccentFor), odd enemies read enemy-a,
+ * even enemies read enemy-b. Non-finite and non-positive readings fall
+ * back to local so bad data still paints a kit. Pure.
+ */
+export function selectEquipmentVariant(index: unknown): EquipmentVariant {
+  const i = Number(index);
+  if (!Number.isFinite(i) || i <= 0) {
+    return "local";
+  }
+  return Math.floor(i) % 2 === 1 ? "enemy-a" : "enemy-b";
+}
+
+/** One equipment overlay rect in local player-px (26x58 box). */
+export interface EquipmentPart {
+  /** Overlay piece (helmet cap over the head, jetpack behind the torso). */
+  name: "helmet" | "jetpack";
+  /** Left edge in local px (negative values stick out past the box). */
+  x: number;
+  /** Top edge in local px (crouch-squashed on the vector path). */
+  y: number;
+  /** Width in local px. */
+  w: number;
+  /** Height in local px (crouch-squashed on the vector path). */
+  h: number;
+  /** Roster accent as CSS (locker palette for the local player). */
+  colorCss: string;
+  /** Roster accent as Pixi hex. */
+  colorHex: number;
+}
+
+/**
+ * Base helmet/jetpack rects in local px, anchored off the authored
+ * 26x58 part boxes (head circle cy 12 r 8, torso x 5..21 y 20..44):
+ * the cap spans the head crown and the pack sticks out past the torso's
+ * left edge so both read against the keyline plate. Per-set geometry
+ * keeps bot silhouettes distinct from the local kit by sprite as well
+ * as colour: Adventurer rides a wide-brim cap, Zombie a lopsided cap
+ * plus a bulkier pack, Female a slimmer kit, Player an antenna cap.
+ */
+function baseEquipmentRects(variant: EquipmentVariant, botSet: string | null): {
+  helmet: { x: number; y: number; w: number; h: number };
+  jetpack: { x: number; y: number; w: number; h: number };
+} {
+  if (botSet === "adventurer") {
+    return {
+      helmet: { x: 3, y: -2, w: 20, h: 8 },
+      jetpack: { x: -5, y: 21, w: 7, h: 19 },
+    };
+  }
+  if (botSet === "zombie") {
+    return {
+      helmet: { x: 6, y: 0, w: 15, h: 6 },
+      jetpack: { x: -6, y: 19, w: 9, h: 22 },
+    };
+  }
+  if (botSet === "female") {
+    return {
+      helmet: { x: 5, y: -1, w: 16, h: 6 },
+      jetpack: { x: -3, y: 22, w: 6, h: 17 },
+    };
+  }
+  if (botSet === "player") {
+    return {
+      helmet: { x: 4, y: -2, w: 18, h: 7 },
+      jetpack: { x: -5, y: 20, w: 8, h: 20 },
+    };
+  }
+  void variant;
+  return {
+    helmet: { x: 4, y: -1, w: 18, h: 7 },
+    jetpack: { x: -4, y: 20, w: 7, h: 20 },
+  };
+}
+
+/**
+ * Equipment overlay rects for a soldier frame and player index, in
+ * authored local px (no squash: the pose cards are authored per pose,
+ * so the Pixi card-bake path maps these straight onto the 80x110 card).
+ * Local index 0 wears the locker accent when set; enemies wear their
+ * roster family; bots additionally ride their per-set geometry above.
+ * Pure.
+ */
+export function equipmentParts(frame: SoldierFrameId, index?: unknown): EquipmentPart[] {
+  const variant = selectEquipmentVariant(index);
+  const numeric = Number(index);
+  const botSet =
+    Number.isFinite(numeric) && numeric > 0 ? botSetForPlayer(Math.floor(numeric)) : null;
+  const rects = baseEquipmentRects(variant, botSet);
+  const colorCss = soldierAccentFor(Number.isFinite(numeric) ? Math.floor(numeric) : 0);
+  const colorHex = soldierAccentHex(Number.isFinite(numeric) ? Math.floor(numeric) : 0);
+  void frame;
+  void EQUIPMENT_ARM_PIVOT;
+  return [
+    { name: "helmet", ...rects.helmet, colorCss, colorHex },
+    { name: "jetpack", ...rects.jetpack, colorCss, colorHex },
+  ];
+}
+
+/**
+ * Equipment overlay rects for the canvas2d vector path: the authored
+ * rects with y/height crouch-squashed while crouching (feet stay
+ * planted, mirroring characterParts), so the kit rides the squashed
+ * vector body exactly. Non-crouch frames return the authored rects
+ * untouched. Pure.
+ */
+export function equipmentPartsSquashed(
+  frame: SoldierFrameId,
+  index?: unknown,
+): EquipmentPart[] {
+  const parts = equipmentParts(frame, index);
+  if (frame !== "crouch") {
+    return parts;
+  }
+  return parts.map((part) => ({
+    ...part,
+    y: part.y * CROUCH_SQUASH,
+    h: Math.max(1, part.h * CROUCH_SQUASH),
+  }));
+}
+
+/**
+ * Equipment overlay rects mapped onto the 80x110 staged sprite card
+ * (the Pixi card-bake path in tintedSoldierFor): the authored local
+ * rects through the same non-uniform card scale the card itself draws
+ * with, so baked equipment lands on the same head/torso the card art
+ * paints. Pure.
+ */
+export function equipmentPartsForCard(
+  frame: SoldierFrameId,
+  index?: unknown,
+): Array<EquipmentPart & { cardX: number; cardY: number; cardW: number; cardH: number }> {
+  const sx = SOLDIER_SPRITE_SIZE.w / EQUIPMENT_BOX_W;
+  const sy = SOLDIER_SPRITE_SIZE.h / EQUIPMENT_BOX_H;
+  return equipmentParts(frame, index).map((part) => ({
+    ...part,
+    cardX: part.x * sx,
+    cardY: part.y * sy,
+    cardW: part.w * sx,
+    cardH: part.h * sy,
+  }));
 }

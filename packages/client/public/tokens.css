@@ -34,6 +34,16 @@
   --color-chip-border: rgba(125, 249, 255, 0.45);
   --color-tag: rgba(5, 7, 15, 0.55);
 
+  /* Per-theme accent ramps (issue #425): the graded pack art per arena
+    pins these pairs, and the DOM dressing (pad-label rings, menu glows)
+    consumes them so no stylesheet carries raw theme hex. */
+  --theme-kilima-accent: #8ab4d6;
+  --theme-kilima-muted: #3f5468;
+  --theme-dune-accent: #fbbf24;
+  --theme-dune-muted: #7a5a2e;
+  --theme-frostbite-accent: #22d3ee;
+  --theme-frostbite-muted: #1e4a5a;
+
   /* Spacing scale. */
   --spacing-4: 4px;
   --spacing-8: 8px;

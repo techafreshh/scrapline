@@ -49,6 +49,46 @@ const SIZE_RANGES: Record<string, [number, number, number, number]> = {
 /** Fallback size range for kinds outside the pool (keeps 8-28px). */
 const DEFAULT_SIZE_RANGE: [number, number, number, number] = [8, 16, 8, 16];
 
+/** Scatter target floor (issue #403 mockup density, kept for #421): props frame, not fill. */
+export const SCATTER_TARGET_MIN = 90;
+/** Scatter target span (90-180, safely inside 15-200 and above the 100+ screen gate). */
+export const SCATTER_TARGET_SPAN = 91;
+/** Frame border in tiles: scatter inside this band always reads (issue #421). */
+export const SCATTER_FRAME_BORDER_X = 6;
+/** Frame border in tiles (vertical). */
+export const SCATTER_FRAME_BORDER_Y = 4;
+/** Central-tile keep rate: 20% of traversal-path picks survive (issue #421). */
+export const SCATTER_CENTER_KEEP = 0.2;
+
+/**
+ * True when a tile sits in the arena frame (edges), where scatter
+ * should concentrate so props frame the traversal paths instead of
+ * filling them (issue #421). Central tiles read as traversal space.
+ * Pure.
+ */
+export function isScatterFrameTile(
+  tx: number,
+  ty: number,
+  widthTiles: number,
+  heightTiles: number,
+): boolean {
+  if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
+    return false;
+  }
+  if (!Number.isFinite(widthTiles) || !Number.isFinite(heightTiles)) {
+    return false;
+  }
+  if (widthTiles <= 0 || heightTiles <= 0) {
+    return false;
+  }
+  return (
+    tx < SCATTER_FRAME_BORDER_X ||
+    tx >= widthTiles - SCATTER_FRAME_BORDER_X ||
+    ty < SCATTER_FRAME_BORDER_Y ||
+    ty >= heightTiles - SCATTER_FRAME_BORDER_Y
+  );
+}
+
 /** Normalize an arena name; unknown values fall back to kilima. */
 function normalizeMapName(value: unknown): string {
   if (typeof value === "string") {
@@ -103,10 +143,12 @@ function intersectsSolid(
 /**
  * Deterministic scatter rects for an arena: static-map companion to the
  * per-map `decorations` arrays. Draws a per-map count in 90-180 (safely
- * inside the 15-200 acceptance band) at mockup foliage density
- * (issue #403) from the forked stream, then samples
- * free tiles with rejection on solid overlap. Returns plain
- * JSON-serializable rects sorted by (kind, x, y).
+ * inside the 15-200 acceptance band and above the 100+ screen gate)
+ * at framing density (issue #421) from the forked stream, then samples
+ * free tiles with rejection on solid overlap plus framing rejection:
+ * frame tiles always read while central traversal-path tiles survive
+ * at 20%, so props frame the paths instead of filling them. Returns
+ * plain JSON-serializable rects sorted by (kind, x, y).
  */
 export function generateScatterDecorations(
   mapName: unknown,
@@ -137,17 +179,26 @@ export function generateScatterDecorations(
   if (free.length === 0) {
     return [];
   }
-  const target = 90 + Math.floor(rng.next() * 91);
+  const target = SCATTER_TARGET_MIN + Math.floor(rng.next() * SCATTER_TARGET_SPAN);
   const arenaW = map.widthTiles * TILE_SIZE;
   const arenaH = map.heightTiles * TILE_SIZE;
   const seen = new Set<string>();
   const out: Decoration[] = [];
-  const maxAttempts = target * 25 + 100;
+  const maxAttempts = target * 40 + 200;
   let attempts = 0;
   while (out.length < target && attempts < maxAttempts) {
     attempts += 1;
     const kind = pool[Math.floor(rng.next() * pool.length)] as string;
     const tile = free[Math.floor(rng.next() * free.length)] as { x: number; y: number };
+    // Framing gate (issue #421): frame tiles always read; central
+    // traversal-path tiles survive at 20% so the play layer keeps
+    // empty space for the eye. The gate draws from the same forked
+    // stream, so output stays deterministic per seed.
+    if (!isScatterFrameTile(tile.x, tile.y, map.widthTiles, map.heightTiles)) {
+      if (rng.next() >= SCATTER_CENTER_KEEP) {
+        continue;
+      }
+    }
     const range = SIZE_RANGES[kind] ?? DEFAULT_SIZE_RANGE;
     const w = range[0] + Math.floor(rng.next() * (range[1] - range[0] + 1));
     const h = range[2] + Math.floor(rng.next() * (range[3] - range[2] + 1));

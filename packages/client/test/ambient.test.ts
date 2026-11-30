@@ -126,7 +126,7 @@ describe("frostbite snowfall", () => {
   it("spawns near-white flakes that stay inside the mote cap", () => {
     const bed = stepHigh("frostbite", 200);
     expect(ambientMoteCount(bed)).toBeLessThanOrEqual(AMBIENT_MOTE_CAP);
-    expect(ambientMoteCount(bed)).toBeGreaterThan(100);
+    expect(ambientMoteCount(bed)).toBeGreaterThan(50);
     for (const mote of bed.motes) {
       expect(mote.kind).toBe("snow");
       expect(mote.css).toBe("#f8fafc");
@@ -301,33 +301,33 @@ describe("ambient determinism and safety", () => {
   });
 });
 
-describe("clutter pass density (issue #419)", () => {
-  it("halves kilima dust to 60 live after 120 draws", () => {
+describe("clutter pass density (issue #419) / de-noise (issue #421)", () => {
+  it("de-noises kilima dust to 40 live after 120 draws", () => {
     const bed = stepHigh("kilima", 120);
-    expect(ambientMoteCount(bed)).toBe(60);
+    expect(ambientMoteCount(bed)).toBe(40);
     for (const mote of bed.motes) {
       expect(mote.kind).toBe("dust");
     }
   });
 
-  it("alternates dune shimmer/streak to 110 live after 120 draws", () => {
+  it("de-noises dune shimmer/streak to 55 live after 120 draws", () => {
     const bed = stepHigh("dune", 120);
-    expect(ambientMoteCount(bed)).toBe(110);
+    expect(ambientMoteCount(bed)).toBe(55);
     const kinds = new Set(bed.motes.map((mote) => mote.kind));
     expect(kinds.has("shimmer")).toBe(true);
     expect(kinds.has("streak")).toBe(true);
   });
 
-  it("halves frostbite snow to 120 live after 120 draws", () => {
+  it("de-noises frostbite snow to 60 live after 120 draws", () => {
     const bed = stepHigh("frostbite", 120);
-    expect(ambientMoteCount(bed)).toBe(120);
+    expect(ambientMoteCount(bed)).toBe(60);
     for (const mote of bed.motes) {
       expect(mote.kind).toBe("snow");
     }
   });
 
   it("concentrates fresh spawns near the view center", () => {
-    // One fresh draw per even tick (no aging drift): the triangular
+    // One fresh draw per third tick (no aging drift): the triangular
     // spread lands ~2/3 of spawns in the central half, well above the
     // uniform 1/2 the old full-width hash averaged.
     const m = AMBIENT_MOTE_MARGIN;
@@ -350,8 +350,8 @@ describe("clutter pass density (issue #419)", () => {
         }
       }
     }
-    expect(total).toBe(60);
-    expect(central).toBeGreaterThan(30);
+    expect(total).toBe(20);
+    expect(central).toBeGreaterThan(10);
   });
 
   it("weights the spawn spread triangularly around 0.5", () => {
@@ -372,5 +372,39 @@ describe("clutter pass density (issue #419)", () => {
     expect(mad / N).toBeLessThan(0.21);
     expect(spawnSpread01(Number.NaN, 0.5)).toBe(0.5);
     expect(spawnSpread01(0, 1)).toBe(0.5);
+  });
+});
+
+describe("ambient de-noise (issue #421)", () => {
+  it("keeps mote alphas dim so the play layer reads in front", () => {
+    const dust = stepHigh("kilima", 30);
+    for (const mote of dust.motes) {
+      expect(mote.alpha).toBeLessThanOrEqual(0.3);
+    }
+    const dune = stepHigh("dune", 30);
+    for (const mote of dune.motes) {
+      if (mote.kind === "shimmer") {
+        expect(mote.alpha).toBeLessThanOrEqual(0.25);
+      } else {
+        expect(mote.alpha).toBeLessThanOrEqual(0.5);
+      }
+    }
+    const snow = stepHigh("frostbite", 30);
+    for (const mote of snow.motes) {
+      expect(mote.alpha).toBeLessThanOrEqual(0.75);
+    }
+  });
+
+  it("keeps the aurora shimmer dim on frostbite", () => {
+    expect(AURORA_SHIMMER_BASE).toBeLessThanOrEqual(0.15);
+    expect(AURORA_SHIMMER_AMP).toBeLessThanOrEqual(0.08);
+  });
+
+  it("rests on odd dune draws so empty space separates motes", () => {
+    const bed = createAmbientBed();
+    updateAmbientBed(bed, { theme: "dune", quality: "high", tick: 1, ...VIEW });
+    expect(ambientMoteCount(bed)).toBe(0);
+    updateAmbientBed(bed, { theme: "dune", quality: "high", tick: 2, ...VIEW });
+    expect(ambientMoteCount(bed)).toBeGreaterThan(0);
   });
 });

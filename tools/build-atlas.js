@@ -452,6 +452,25 @@ const ATLAS_ALLOWLIST = [
   { name: "pad.grenades", from: `${SIMPLIFIED_ITEMS}/platformPack_item003.png`, to: "pads/pad-grenades.png" },
   { name: "pad.bounce", from: `${SIMPLIFIED_TILES}/platformPack_tile040.png`, to: "pads/pad-bounce.png" },
   { name: "pad.bounce.squash", from: `${SIMPLIFIED_TILES}/platformPack_tile041.png`, to: "pads/pad-bounce-squash.png" },
+  // Dressing (issue #425): nine 18px cells cropped from the same two
+  // tileset sheets the tile entries draw on, so terrain-edge dressing
+  // reads as authored pack art instead of flat vector quads. kilima
+  // foliage/weeds/rock/crate ride `pixel-platformer` (bush rows,
+  // grass tufts, grey blocks, scaffold runs); dune/frostbite
+  // pipe/gantry/rail/vent ride the industrial expansion sheet (orange
+  // pipe runs, deck plates, chain rails, green wall vents). Every cell
+  // is byte-distinct from the twelve tile cells above, so no dressing
+  // cell aliases a terrain read. Painted 1:1 over the vector decor
+  // quads on both backends (vector under, sprite over, silent miss).
+  { name: "decor.foliage", from: PIXEL_SHEET, crop: { x: 90, y: 126, w: 18, h: 18 }, to: "decor/decor-foliage.png" },
+  { name: "decor.vines", from: PIXEL_SHEET, crop: { x: 108, y: 0, w: 18, h: 18 }, to: "decor/decor-vines.png" },
+  { name: "decor.weeds", from: PIXEL_SHEET, crop: { x: 36, y: 144, w: 18, h: 18 }, to: "decor/decor-weeds.png" },
+  { name: "decor.rock", from: PIXEL_SHEET, crop: { x: 306, y: 18, w: 18, h: 18 }, to: "decor/decor-rock.png" },
+  { name: "decor.crate", from: PIXEL_SHEET, crop: { x: 180, y: 72, w: 18, h: 18 }, to: "decor/decor-crate.png" },
+  { name: "decor.pipe", from: INDUSTRIAL_SHEET, crop: { x: 36, y: 0, w: 18, h: 18 }, to: "decor/decor-pipe.png" },
+  { name: "decor.gantry", from: INDUSTRIAL_SHEET, crop: { x: 36, y: 108, w: 18, h: 18 }, to: "decor/decor-gantry.png" },
+  { name: "decor.rail", from: INDUSTRIAL_SHEET, crop: { x: 126, y: 54, w: 18, h: 18 }, to: "decor/decor-rail.png" },
+  { name: "decor.vent", from: INDUSTRIAL_SHEET, crop: { x: 234, y: 18, w: 18, h: 18 }, to: "decor/decor-vent.png" },
   // UI: the chrome kit (panel, buttons, bars, inputs, rows, ornaments)
   // ships sliced from SH-01a/CH art via the slice-chrome phase below.
   // The unreplaced small tiles and both packed tilesheets are retired:
@@ -496,6 +515,9 @@ function familyOf(name) {
   if (name.startsWith("fx.")) {
     return { dir: "particles", json: "particles.json" };
   }
+  if (name.startsWith("decor.")) {
+    return { dir: "decor", json: "decor.json" };
+  }
   if (name.startsWith("prop.")) {
     return { dir: "props", json: "props.json" };
   }
@@ -505,7 +527,7 @@ function familyOf(name) {
   if (name.startsWith("ui.")) {
     return { dir: "ui", json: "ui.json" };
   }
-  fail(`atlas allowlist name ${name} matches no family (characters/tile/fx/prop/pad/ui).`);
+  fail(`atlas allowlist name ${name} matches no family (characters/tile/fx/decor/prop/pad/ui).`);
 }
 
 // Decoded-sheet cache for cropped entries: one decode per vendor sheet
@@ -534,7 +556,7 @@ const SRC_CLIENT = path.join(ROOT, "packages", "client", "src");
 // property access (fx.muzzle, soldier.style) and prose (theme tile) also
 // match a raw dot pattern but are not frame names, so only a quoted
 // dotted token counts as a manifest reference.
-const REF_PATTERN = /["'`](soldier|adventurer|zombie|female|player|tile|fx|prop|pad)\.[A-Za-z0-9_.-]+["'`]/g;
+const REF_PATTERN = /["'`](soldier|adventurer|zombie|female|player|tile|fx|decor|prop|pad)\.[A-Za-z0-9_.-]+["'`]/g;
 
 // Every quoted soldier./tile./fx. token under packages/client/src.
 function collectRendererRefs(dir) {

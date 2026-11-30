@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "app": "scrapline",
+    "version": 1,
+    "family": "decor"
+  },
+  "frames": {
+    "decor.foliage": {
+      "file": "decor/decor-foliage.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.vines": {
+      "file": "decor/decor-vines.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.weeds": {
+      "file": "decor/decor-weeds.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.rock": {
+      "file": "decor/decor-rock.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.crate": {
+      "file": "decor/decor-crate.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.pipe": {
+      "file": "decor/decor-pipe.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.gantry": {
+      "file": "decor/decor-gantry.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.rail": {
+      "file": "decor/decor-rail.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    },
+    "decor.vent": {
+      "file": "decor/decor-vent.png",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 18
+    }
+  }
+}

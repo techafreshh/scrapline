@@ -342,6 +342,15 @@ button[data-map][aria-pressed="true"] {
 .menu-column::-webkit-scrollbar {
   width: 12px;
 }
+/* Thin menu-column thumb (issue #416): the 320px column floats an 8px
+  thumb over its slim frame (menu.css) so the groove never eats layout
+  width; .sl-panel keeps the shared 12px groove above. This later
+  equal-specificity rule wins for .menu-column only, and the
+  track/thumb token faces below still pair it edge-over-track. */
+#stage .menu-column::-webkit-scrollbar,
+.menu-column::-webkit-scrollbar {
+  width: 8px;
+}
 #stage .sl-panel::-webkit-scrollbar-track,
 .sl-panel::-webkit-scrollbar-track,
 #stage .menu-column::-webkit-scrollbar-track,

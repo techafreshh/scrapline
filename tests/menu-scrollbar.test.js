@@ -1,10 +1,14 @@
-// Menu scrollbar contract tests (issue #389): Firefox parity for the menu
-// column. chrome.css groups .sl-panel and .menu-column for the
-// ::-webkit-scrollbar faces but previously declared the standard
-// scrollbar-color/scrollbar-width face for .sl-panel only, leaving
-// Firefox on the default-width native bar. These probes assert the
+// Menu scrollbar contract tests (issue #389, thin overlay #416): Firefox
+// parity for the menu column. chrome.css groups .sl-panel and
+// .menu-column for the ::-webkit-scrollbar faces but previously declared
+// the standard scrollbar-color/scrollbar-width face for .sl-panel only,
+// leaving Firefox on the default-width native bar. These probes assert the
 // standard face covers .menu-column with the same token pair and thin
 // width, WebKit grouping stays intact, and the served bytes carry it.
+// Issue #416 narrows the menu column to a floating 8px WebKit thumb over
+// a slim 4px frame with an auto (non-reserving) gutter, so the 34px
+// of reserved chrome returns to 8px and content to 312px; the probes
+// below pin that override, the slim frame, and the served bytes.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -18,6 +22,7 @@ let port = 0;
 
 const ROOT = path.join(__dirname, "..");
 const CHROME_CSS = path.join(ROOT, "packages", "client", "public", "components", "chrome.css");
+const MENU_CSS = path.join(ROOT, "packages", "client", "public", "menu.css");
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -146,6 +151,75 @@ test("static WebKit faces still group .sl-panel and .menu-column", () => {
   assert.equal(declarationValue(trackBody, "background-color"), "var(--color-track)");
   const thumbBody = ruleBody(source, "#stage .sl-panel::-webkit-scrollbar-thumb,");
   assert.equal(declarationValue(thumbBody, "background-color"), "var(--color-edge)");
+});
+
+test("static .menu-column floats an 8px WebKit thumb over the slim frame", () => {
+  const source = fs.readFileSync(CHROME_CSS, "utf8");
+  // Every width rule whose selector names the bare scrollbar face for
+  // .menu-column (not the -track/-thumb faces, which share the prefix).
+  const widths = [];
+  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/\.menu-column::-webkit-scrollbar(?!-)/.test(match[1]) && /(?<![-\w])width\s*:/.test(match[2])) {
+      widths.push(match[2]);
+    }
+  }
+  assert.ok(widths.length >= 2, "expected the shared groove plus the .menu-column override");
+  assert.equal(declarationValue(widths[0], "width"), "12px", "shared groove stays 12px");
+  assert.equal(
+    declarationValue(widths[widths.length - 1], "width"),
+    "8px",
+    "later .menu-column override floats an 8px thumb",
+  );
+});
+
+test("static .menu-column keeps the panel art on a slim 4px frame", () => {
+  const source = fs.readFileSync(MENU_CSS, "utf8");
+  const body = ruleBody(source, ".menu-column");
+  assert.equal(declarationValue(body, "border-width"), "4px", "frame reserves 4px a side");
+  assert.equal(
+    declarationValue(body, "border-image-width"),
+    "4px",
+    "9-slice art tracks the slim frame",
+  );
+});
+
+test("static short block floats the overlay with the fade affordance", () => {
+  const source = fs.readFileSync(MENU_CSS, "utf8");
+  const at = source.indexOf("@media (max-height: 700px)");
+  assert.ok(at !== -1, "expected @media (max-height: 700px) in menu.css");
+  const block = source.slice(at);
+  const colAt = block.indexOf(".menu-column");
+  assert.ok(colAt !== -1, "expected .menu-column in the short block");
+  const open = block.indexOf("{", colAt);
+  const body = block.slice(open + 1, block.indexOf("}", open));
+  assert.equal(declarationValue(body, "overflow-y"), "auto", "stack stays scrollable");
+  assert.equal(declarationValue(body, "scrollbar-gutter"), "auto", "groove reserves nothing");
+  assert.match(declarationValue(body, "mask-image") || "", /linear-gradient\(to bottom/);
+});
+
+test("GET /components/chrome.css serves the .menu-column 8px override", async () => {
+  const chrome = await get("/components/chrome.css");
+  assert.equal(chrome.status, 200);
+  assert.match(chrome.contentType, /text\/css/);
+  const widths = [];
+  for (const match of chrome.text.matchAll(/([^{}]+)\{([^{}]*?)\}/g)) {
+    if (/\.menu-column::-webkit-scrollbar(?!-)/.test(match[1]) && /(?<![-\w])width\s*:/.test(match[2])) {
+      widths.push(match[2]);
+    }
+  }
+  assert.ok(widths.length >= 2, "served chrome.css must carry the override");
+  assert.equal(declarationValue(widths[widths.length - 1], "width"), "8px");
+});
+
+test("GET /menu.css serves the slim frame with the overlay gutter", async () => {
+  const menu = await get("/menu.css");
+  assert.equal(menu.status, 200);
+  assert.match(menu.contentType, /text\/css/);
+  const body = ruleBody(menu.text, ".menu-column");
+  assert.equal(declarationValue(body, "border-width"), "4px");
+  const at = menu.text.indexOf("@media (max-height: 700px)");
+  assert.ok(at !== -1, "expected the short query in served menu.css");
+  assert.match(menu.text.slice(at), /scrollbar-gutter:\s*auto/);
 });
 
 test("GET /components/chrome.css serves the .menu-column standard face", async () => {

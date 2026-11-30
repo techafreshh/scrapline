@@ -1,4 +1,4 @@
-// Short-viewport menu contract tests (issue #387): black-box HTTP
+// Short-viewport menu contract tests (issue #387, groove overlay #416): black-box HTTP
 // probes for /menu.css plus static scans proving the menu stays
 // reachable below ~700px viewport height (scrollable column capped
 // clear of the tip strip, sticky CTA, reserved scrollbar groove) while
@@ -110,7 +110,7 @@ test("GET /menu.css carries the short-viewport query with sticky CTA and gutter"
   assert.match(menu.text, /@media \(max-height: 700px\)/);
   const block = shortBlock(menu.text);
   assert.match(block, /position:\s*sticky/);
-  assert.match(block, /scrollbar-gutter:\s*stable/);
+  assert.match(block, /scrollbar-gutter:\s*auto/);
 });
 
 test("static short block caps the column clear of the tip strip with internal scroll", () => {
@@ -119,7 +119,7 @@ test("static short block caps the column clear of the tip strip with internal sc
   assert.match(block, /max-height:\s*calc\(100vh - 96px\)/);
   assert.match(block, /max-height:\s*calc\(100dvh - 96px\)/);
   assert.match(block, /overflow-y:\s*auto/);
-  assert.match(block, /scrollbar-gutter:\s*stable/);
+  assert.match(block, /scrollbar-gutter:\s*auto/);
   assert.match(block, /overscroll-behavior:\s*contain/);
 });
 

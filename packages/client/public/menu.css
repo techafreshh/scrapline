@@ -43,6 +43,15 @@
   max-height: 100%;
   overflow-y: auto;
   padding: var(--spacing-12);
+  /* Slim overlay frame (issue #416): the shared 12px 9-slice panel
+    frame plus the stable 10px groove reserved 34px of the 320px
+    column, leaving 286px for content with no hint of the buttons
+    below the fold. The column keeps the panel art at a 4px slice
+    width and floats the thin overlay thumb (chrome.css) instead of
+    reserving the groove, so the reserved chrome lands at 8px and
+    content returns to 312px. Token variables only. */
+  border-width: 4px;
+  border-image-width: 4px;
 }
 #stage #menu .menu-stage,
 .menu-stage {
@@ -351,7 +360,10 @@
   Sticky CTA backdrop + fade affordance (issue #391): the pinned CTA
   re-affirms its opaque accent face with a hard-stop halo so scrolled
   rows pass cleanly underneath, and the column fades its last spacing
-  unit as the always-painted scroll affordance. */
+  unit as the always-painted scroll affordance.
+  Overlay groove (issue #416): the gutter stays auto so the thin thumb
+  floats over the slim frame instead of reserving 10px — the fade
+  above remains the always-visible affordance. */
 @media (max-height: 700px) {
   #stage #menu .menu-grid,
   .menu-grid {
@@ -363,7 +375,7 @@
     max-height: calc(100vh - 96px);
     max-height: calc(100dvh - 96px);
     overflow-y: auto;
-    scrollbar-gutter: stable;
+    scrollbar-gutter: auto;
     overscroll-behavior: contain;
     -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing-24)), transparent);
     mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing-24)), transparent);

@@ -8,7 +8,6 @@ import { World } from "../../core/src/world";
 import { WEAPONS } from "../../core/src/weapons";
 import {
   addCappedTrauma,
-  addHitTrauma,
   addTrauma,
   CAMERA_LOOKAHEAD,
   CAMERA_ZOOM,
@@ -328,7 +327,7 @@ describe("damage-scaled sustained-capped trauma (issue #417)", () => {
     const cam = createCamera(ARENA_W, ARENA_H);
     // SMG cadence: one hit every 5 ticks (12/s) for five seconds.
     for (let i = 0; i < 60; i += 1) {
-      addHitTrauma(cam, WEAPONS.smg.damage);
+      addCappedTrauma(cam, traumaForDamage(WEAPONS.smg.damage));
       updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 1 / 12);
       expect(cam.trauma).toBeLessThanOrEqual(0.4);
     }
@@ -340,7 +339,7 @@ describe("damage-scaled sustained-capped trauma (issue #417)", () => {
     const cam = createCamera(ARENA_W, ARENA_H);
     // Rifle cadence: one hit every 7 ticks for five seconds.
     for (let i = 0; i < 43; i += 1) {
-      addHitTrauma(cam, WEAPONS.rifle.damage);
+      addCappedTrauma(cam, traumaForDamage(WEAPONS.rifle.damage));
       updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 7 / 60);
       expect(cam.trauma).toBeLessThanOrEqual(0.4);
     }
@@ -348,7 +347,7 @@ describe("damage-scaled sustained-capped trauma (issue #417)", () => {
 
   it("lands a visible kick (>= 0.5) on a single sniper hit", () => {
     const cam = createCamera(ARENA_W, ARENA_H);
-    addHitTrauma(cam, WEAPONS.sniper.damage);
+    addCappedTrauma(cam, traumaForDamage(WEAPONS.sniper.damage));
     expect(cam.trauma).toBeGreaterThanOrEqual(0.5);
     updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 1 / 60);
     expect(Math.hypot(cam.shakeX, cam.shakeY)).toBeGreaterThan(2);
@@ -366,10 +365,20 @@ describe("damage-scaled sustained-capped trauma (issue #417)", () => {
 
   it("ignores non-positive kicks instead of clamping a live kick down", () => {
     const cam = createCamera(ARENA_W, ARENA_H);
-    addHitTrauma(cam, WEAPONS.sniper.damage);
+    addCappedTrauma(cam, traumaForDamage(WEAPONS.sniper.damage));
     expect(cam.trauma).toBeCloseTo(0.5, 9);
     addCappedTrauma(cam, 0);
     addCappedTrauma(cam, NaN);
+    expect(cam.trauma).toBeCloseTo(0.5, 9);
+  });
+
+  it("never lets chip fire dampen a heavier kick already in flight", () => {
+    const cam = createCamera(ARENA_W, ARENA_H);
+    addCappedTrauma(cam, traumaForDamage(WEAPONS.sniper.damage));
+    expect(cam.trauma).toBeCloseTo(0.5, 9);
+    // Chip fire landing on top of a sniper kick leaves it alone
+    // instead of clamping it down to the sustained band.
+    addCappedTrauma(cam, traumaForDamage(WEAPONS.smg.damage));
     expect(cam.trauma).toBeCloseTo(0.5, 9);
   });
 

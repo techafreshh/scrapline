@@ -220,17 +220,12 @@ export function addCappedTrauma(cam: Camera, kick: number): void {
     return;
   }
   const ceiling = Math.min(1, Math.max(SUSTAINED_TRAUMA_CAP, kick));
-  cam.trauma = Math.min(ceiling, cam.trauma + kick);
-}
-
-/**
- * Damage-scaled, sustained-capped hit (issue #417): the one call for
- * a bullet landing on the local player. Combines traumaForDamage with
- * addCappedTrauma so SMG streams rattle at <= 0.35 while a sniper
- * bodyshot still kicks to 0.5 momentarily.
- */
-export function addHitTrauma(cam: Camera, amount: unknown): void {
-  addCappedTrauma(cam, traumaForDamage(amount));
+  // A damage event never dampens shake: when heavy trauma (a sniper
+  // kick, critical-HP floor) already sits above the chip ceiling,
+  // chip fire on top leaves it alone instead of clamping it down.
+  if (cam.trauma < ceiling) {
+    cam.trauma = Math.min(ceiling, cam.trauma + kick);
+  }
 }
 
 /** Minimal projectile identity for launch detection (World Projectile compatible). */

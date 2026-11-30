@@ -26,6 +26,12 @@ import type {
   ShotDetail,
 } from "../../../core/src/events";
 import {
+  IMPACT_MINOR,
+  SPARKS_MINOR,
+  hitBurstTierFor,
+  isLocalDamage,
+} from "../hud/hitFeedback";
+import {
   DEATH_COUNT,
   EXPLOSION_DEBRIS_COUNT,
   EXPLOSION_FLASH_COUNT,
@@ -3555,11 +3561,20 @@ export function spawnShots(
 /**
  * Convert sim damage details into impact sparks (SPARKS_PER_HIT fixed
  * fan entries per detail, offsets within ±12px of the hit point).
- * Pure: no DOM, no clock, no randomness, so unit-testable under node.
+ * The optional count emits only the first fan entries (issue #422
+ * minor burst) without touching SPARKS_PER_HIT. Pure: no DOM, no
+ * clock, no randomness, so unit-testable under node.
  */
-export function spawnSparks(sparks: Spark[], damages: DamageDetail[]): void {
+export function spawnSparks(
+  sparks: Spark[],
+  damages: DamageDetail[],
+  count: number = SPARKS_PER_HIT,
+): void {
+  const perHit = Number.isFinite(count)
+    ? Math.min(Math.max(0, Math.floor(count)), SPARKS_PER_HIT)
+    : SPARKS_PER_HIT;
   for (const detail of damages) {
-    for (let k = 0; k < SPARKS_PER_HIT; k += 1) {
+    for (let k = 0; k < perHit; k += 1) {
       const angle = (k / SPARKS_PER_HIT) * Math.PI * 2;
       const dist = 4 + (k % 3) * 4;
       sparks.push({
@@ -3876,6 +3891,11 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   // Last bounce-event trigger in perf-ms; drives the pad squash cycle
   // (peak 0.6x at 300ms, eased back to 1x by 600ms) on both backends.
   let lastBounceAtMs: number | null = null;
+  // Last full local-hit particle burst in perf-ms (issue #422): the
+  // local victim's full spark/impact burst refills on the shared
+  // window, so throttled hits inside the window emit the 3-particle
+  // minor burst instead. Remote-victim hits never touch this stamp.
+  let lastFullBurstMs = -Infinity;
   // Rising-edge latch for step-on activation: retriggers only on the
   // first overlapping draw, so standing on a pad still recovers.
   let wasOnBouncePad = false;
@@ -4051,10 +4071,31 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         fxMuzzleCount += MUZZLE_COUNT;
       }
     }
-    spawnSparks(sparks, damages ?? []);
+    // Hit-feedback particle budget (issue #422): the local victim's
+    // full spark/impact burst refills on the shared window; throttled
+    // local hits inside the window emit the 3-particle minor burst so
+    // every bullet still lands visually. Remote-victim bursts always
+    // stay full and never consume the local window.
     for (const detail of damages ?? []) {
-      spawnImpact(particles, detail.x, detail.y);
-      fxImpactCount += IMPACT_COUNT;
+      if (hitBurstTierFor(detail, now, lastFullBurstMs) === "full") {
+        spawnSparks(sparks, [detail]);
+        spawnImpact(particles, detail.x, detail.y);
+        fxImpactCount += IMPACT_COUNT;
+        if (isLocalDamage(detail)) {
+          lastFullBurstMs = now;
+        }
+      } else {
+        spawnSparks(sparks, [detail], SPARKS_MINOR);
+        spawnImpact(
+          particles,
+          detail.x,
+          detail.y,
+          undefined,
+          undefined,
+          IMPACT_MINOR,
+        );
+        fxImpactCount += IMPACT_MINOR;
+      }
     }
     // Wall-hit gap (issue #269): wall impacts emit no damage events, so
     // orphan shot endpoints (no nearby damage, solid neighbor) spawn a

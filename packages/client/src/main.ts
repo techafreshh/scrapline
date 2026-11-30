@@ -226,6 +226,7 @@ import {
   updateHud,
   type HudHandles,
 } from "./hud/hud";
+import { hitTraumaFor, shouldPlayHitBundle } from "./hud/hitFeedback";
 import { updateAmmo } from "./ui/ammo";
 import {
   buildNametags,
@@ -982,8 +983,26 @@ const damagesThisFrame: DamageDetail[] = [];
 const killsThisFrame: KillDetail[] = [];
 /** Per-frame explosion blast centers drained from the sim; cleared after each draw. */
 const explodesThisFrame: ExplodeDetail[] = [];
+/** Last wall-clock ms the local-hit bundle fired (issue #422): grunt +
+ * HP flash + shake share one 250ms window, so sustained fire reads at
+ * most 4 bundles/second. Reset on match start. */
+let lastHitBundleAtMs = -Infinity;
 /** Per-frame pickup pad positions drained from the sim; cleared after each draw. */
 const pickupsThisFrame: PickupDetail[] = [];
+
+/**
+ * Wall clock in ms for the hit-feedback bundle gate: performance.now
+ * under browsers, Date.now under node fakes (the engine nowMs idiom).
+ */
+function wallNowMs(): number {
+  if (
+    typeof performance !== "undefined" &&
+    typeof performance.now === "function"
+  ) {
+    return performance.now();
+  }
+  return Date.now();
+}
 
 /**
  * Advance one fixed 60 Hz step; attribute kills to the killfeed and
@@ -1032,6 +1051,10 @@ function stepOnce(): string[] {
   }
   const stepShots: ShotDetail[] = [];
   const stepDamages: DamageDetail[] = [];
+  // True once this step's local-hit bundle fires: a same-step nearby
+  // explosion folds into the bundle budget (max, not sum) instead of
+  // stacking extra trauma on top of the hit kick.
+  let bundleFiredThisStep = false;
   for (const shot of world.drainShotDetails()) {
     shotsThisFrame.push(shot);
     stepShots.push(shot);
@@ -1048,12 +1071,21 @@ function stepOnce(): string[] {
     if (damage.shooterId === 0) {
       flashCrosshair(document);
     }
-    // Damage grunt plus camera kick when the local player is hit.
+    // Damage grunt plus camera kick when the local player is hit,
+    // rate-limited to one bundle per window (issue #422): an isolated
+    // hit still reads clearly (one flash + one grunt + one shake),
+    // while sustained fire keeps a minor particle spark per bullet
+    // (renderer draw path) and fires at most 4 bundles/second.
     if (damage.victimId === 0) {
-      playGrunt();
-      flashHpDamage(document);
-      if (camera !== null) {
-        addTrauma(camera, 0.5);
+      const now = wallNowMs();
+      if (shouldPlayHitBundle(now, lastHitBundleAtMs, postFocus?.hp)) {
+        lastHitBundleAtMs = now;
+        bundleFiredThisStep = true;
+        playGrunt();
+        flashHpDamage(document);
+        if (camera !== null) {
+          addTrauma(camera, hitTraumaFor(postFocus?.hp));
+        }
       }
     }
   }
@@ -1082,8 +1114,11 @@ function stepOnce(): string[] {
       for (const detail of stepDamages) {
         minDist = Math.min(minDist, Math.hypot(detail.x - cx, detail.y - cy));
       }
-      if (minDist <= EXPLODE_SHAKE_RADIUS) {
+      if (minDist <= EXPLODE_SHAKE_RADIUS && !bundleFiredThisStep) {
         addTrauma(camera, 0.35 * (1 - minDist / EXPLODE_SHAKE_RADIUS));
+        // A lone explosion rattle consumes the bundle window, so the
+        // next bullet inside 250ms stays a minor spark (max, not sum).
+        lastHitBundleAtMs = wallNowMs();
       }
     }
   }
@@ -1891,6 +1926,7 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
   window.__scraplineTick = 0;
   accumulator = 0;
   hudFrame = 0;
+  lastHitBundleAtMs = -Infinity;
   last = performance.now();
   running = true;
   rafId = requestAnimationFrame(frame);

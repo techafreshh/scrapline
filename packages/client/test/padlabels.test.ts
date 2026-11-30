@@ -828,3 +828,63 @@ describe("updatePadlabels clutter pass (issue #419)", () => {
     expect(container.children[0].getAttribute("data-pickup")).toBe("0");
   });
 });
+
+describe("pad label upgrade tone (issue #420)", () => {
+  it("marks upgrade/worse/same per held weapon in the selector", () => {
+    const camera = headOnCamera();
+    const pickups: PadlabelPickup[] = [
+      { id: 0, kind: "weapon", weapon: "sniper", x: 0, y: 0, active: true },
+    ];
+    const upgrade = selectVisiblePadlabels(pickups, {
+      camera,
+      canvasW: 640,
+      canvasH: 360,
+      heldWeapon: "pistol",
+    });
+    expect(upgrade).toHaveLength(1);
+    expect(upgrade[0]?.tone).toBe("upgrade");
+    const worse = selectVisiblePadlabels(
+      [{ id: 0, kind: "weapon", weapon: "pistol", x: 0, y: 0, active: true }],
+      { camera, canvasW: 640, canvasH: 360, heldWeapon: "sniper" },
+    );
+    expect(worse[0]?.tone).toBe("worse");
+    const neutral = selectVisiblePadlabels(pickups, {
+      camera,
+      canvasW: 640,
+      canvasH: 360,
+    });
+    expect(neutral[0]?.tone).toBe("same");
+    // GREN/HP never compare: always neutral, even armed.
+    const hp = selectVisiblePadlabels(
+      [{ id: 1, kind: "health", x: 0, y: 0, active: true }],
+      { camera, canvasW: 640, canvasH: 360, heldWeapon: "pistol" },
+    );
+    expect(hp[0]?.tone).toBe("same");
+  });
+
+  it("tints the rail gold for upgrades and slate for worse, text untouched", () => {
+    const sniper: PadlabelPickup[] = [
+      { id: 0, kind: "weapon", weapon: "sniper", x: 0, y: 0, active: true },
+    ];
+    const { handles, container } = makeHarness();
+    updatePadlabels(handles, focusedFrame(sniper, 0, 0, "pistol"));
+    expect(container.children).toHaveLength(1);
+    const node = container.children[0] as FakeEl;
+    // Colour, not text: the name still reads Sniper.
+    expect(node.textContent).toBe("Sniper");
+    expect(node.getAttribute("data-tone")).toBe("upgrade");
+    expect(node.getAttribute("data-accent")).toBe("#fbbf24");
+    updatePadlabels(
+      handles,
+      focusedFrame(
+        [{ id: 0, kind: "weapon", weapon: "pistol", x: 0, y: 0, active: true }],
+        0,
+        0,
+        "sniper",
+      ),
+    );
+    expect(node.textContent).toBe("Pistol");
+    expect(node.getAttribute("data-tone")).toBe("worse");
+    expect(node.getAttribute("data-accent")).toBe("#64748b");
+  });
+});

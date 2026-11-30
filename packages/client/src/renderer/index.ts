@@ -209,8 +209,6 @@ import {
 } from "../render/palette";
 import {
   padGlowAlphaAt,
-  padSpriteFile,
-  padSpriteKey,
   propFramesFor,
   propSpriteFile,
   propSpriteKey,
@@ -760,41 +758,20 @@ function weaponImageFor(weapon: WeaponId): unknown {
 }
 
 /**
- * Prop/pad sprite caches (canvas2d backend): staged `props/` + `pads/`
- * pack PNGs keyed by manifest key. Same guarded-async-Image idiom as
+ * Prop sprite cache (canvas2d backend): staged `props/` pack PNGs
+ * keyed by manifest key. Same guarded-async-Image idiom as
  * tileImageFor: node unit tests (no document/Image) resolve null and
- * keep the vector props/pads; failures never throw.
+ * keep the vector props; failures never throw. Pickup pads paint the
+ * vector floor-pad treatment (issue #420), so they hold no image
+ * cache.
  */
 const propImageCache = new Map<string, unknown>();
 const propImageFailed = new Set<string>();
-const padImageCache = new Map<string, unknown>();
-const padImageFailed = new Set<string>();
 
 /** Resolve the co-located atlas PNG URL for a prop texture key. */
 function propAtlasUrl(key: string): string | null {
   try {
     const file = propSpriteFile(key);
-    if (file === null) {
-      return null;
-    }
-    const rel = `assets/atlas/${file}`;
-    if (typeof document !== "undefined" && typeof document.baseURI === "string") {
-      try {
-        return new URL(rel, document.baseURI).toString();
-      } catch {
-        return rel;
-      }
-    }
-    return rel;
-  } catch {
-    return null;
-  }
-}
-
-/** Resolve the co-located atlas PNG URL for a pad texture key. */
-function padAtlasUrl(key: string): string | null {
-  try {
-    const file = padSpriteFile(key);
     if (file === null) {
       return null;
     }
@@ -837,37 +814,6 @@ function propImageFor(key: string): unknown {
       return null;
     }
     propImageCache.set(key, img);
-    return img;
-  } catch {
-    return null;
-  }
-}
-
-/** Live Image element for a pad texture key (null until loaded). */
-function padImageFor(key: string): unknown {
-  try {
-    if (padImageCache.has(key)) {
-      return padImageCache.get(key) ?? null;
-    }
-    if (padImageFailed.has(key)) {
-      return null;
-    }
-    if (typeof document === "undefined" || typeof Image === "undefined") {
-      return null;
-    }
-    const url = padAtlasUrl(key);
-    if (url === null) {
-      return null;
-    }
-    const img = new Image();
-    (img as { decoding?: string }).decoding = "async";
-    try {
-      (img as { src: string }).src = url;
-    } catch {
-      padImageFailed.add(key);
-      return null;
-    }
-    padImageCache.set(key, img);
     return img;
   } catch {
     return null;
@@ -956,15 +902,16 @@ function flameImageFor(key: string): unknown {
 
 /**
  * Palette-graded sprite caches (canvas2d backend): per-(key, theme)
- * tinted copies of the staged tile/prop/pad PNGs, built by running
+ * tinted copies of the staged tile/prop PNGs, built by running
  * source pixels through applyThemeGrade with the active theme's row.
  * Same guarded-canvas idiom as tintedSoldierFor: node unit tests (no
  * document) resolve null and keep the raw/vector paint; failures never
- * throw, they resolve null and the caller falls back.
+ * throw, they resolve null and the caller falls back. Pickup pads
+ * paint the vector floor-pad treatment (issue #420), so they hold no
+ * tint cache.
  */
 const tileTintCache = new Map<string, unknown>();
 const propTintCache = new Map<string, unknown>();
-const padTintCache = new Map<string, unknown>();
 
 /**
  * Graded canvas for one staged sprite key under one theme. Re-colors
@@ -1082,11 +1029,6 @@ function tintedPropFor(key: string, theme: unknown): unknown {
   return tintedSpriteFor(propTintCache, propImageFor, key, theme, atlasTintFor(key));
 }
 
-/** Graded canvas for one pad frame key under one theme (null when unavailable). */
-function tintedPadFor(key: string, theme: unknown): unknown {
-  return tintedSpriteFor(padTintCache, padImageFor, key, theme, atlasTintFor(key));
-}
-
 /**
  * Paint one prop pack sprite over its vector quad: the staged PNG drawn
  * 1:1 over the sim AABB box, palette-graded for the active theme when
@@ -1153,75 +1095,6 @@ function paintPropSprite(
     draw.call(ctx, img, x, y, w, h);
   } catch {
     // Undecoded or hostile shims: the vector quad stays.
-  }
-}
-
-/**
- * Paint one pad pack sprite over its vector pad: the staged PNG drawn
- * centered on the pickup point at the pad box size, palette-graded for
- * the active theme when a graded canvas is ready (raw image while it
- * decodes). A cache miss or an undecoded image is a silent no-op (the
- * vector pad stays). Never throws.
- */
-function paintPadSprite(
-  ctx: CanvasRenderingContext2D,
-  key: string,
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  theme?: unknown,
-): void {
-  try {
-    // Palette grade pass (issue #268): graded canvas first, raw image
-    // while it decodes, vector pad when neither is ready.
-    try {
-      const graded = tintedPadFor(key, theme);
-      if (graded !== null && graded !== undefined) {
-        const gradedDraw = (
-          ctx as unknown as {
-            drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
-          }
-        ).drawImage;
-        if (typeof gradedDraw === "function") {
-          gradedDraw.call(ctx, graded, cx - w / 2, cy - h / 2, w, h);
-          return;
-        }
-      }
-    } catch {
-      // Graded miss: fall through to the raw image.
-    }
-    const img = padImageFor(key) as
-      | {
-        complete?: boolean;
-        naturalWidth?: number;
-        naturalHeight?: number;
-        width?: number;
-        height?: number;
-      }
-      | null;
-    if (img === null || img === undefined) {
-      return;
-    }
-    const w0 = img.naturalWidth ?? img.width ?? 0;
-    const h0 = img.naturalHeight ?? img.height ?? 0;
-    const ready =
-      (img.complete === true && w0 > 0 && h0 > 0) ||
-      ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
-    if (!ready || !Number.isFinite(w0) || !Number.isFinite(h0) || w0 <= 0 || h0 <= 0) {
-      return;
-    }
-    const draw = (
-      ctx as unknown as {
-        drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
-      }
-    ).drawImage;
-    if (typeof draw !== "function") {
-      return;
-    }
-    draw.call(ctx, img, cx - w / 2, cy - h / 2, w, h);
-  } catch {
-    // Undecoded or hostile shims: the vector pad stays.
   }
 }
 
@@ -2418,9 +2291,12 @@ function paintFramePixi(
       prop.hp,
     );
   }
-  // Plaque icons ride the label winners only (issue #419): every
-  // other pad keeps its base sprite (the affordance) with no icon.
+  // Silhouette icons ride the label winners at full detail; every
+  // other pad keeps a compact silhouette (issue #420: identifiable
+  // as a weapon with no label) and the upgrade tone reads the local
+  // held weapon, so the colour cue paints on both backends.
   const iconIds = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
+  const heldPixi = frame.players[0]?.weapon;
   for (const pickup of frame.pickups) {
     if (!pickup.active) {
       continue;
@@ -2433,6 +2309,7 @@ function paintFramePixi(
       pickup.kind,
       pickup.weapon,
       iconIds === null ? true : iconIds.has(pickup.id),
+      heldPixi,
     );
   }
   for (const proj of frame.projectiles) {
@@ -3153,35 +3030,20 @@ function paintFrame2D(
       // Overlay best-effort only.
     }
   }
-  // Plaque icons ride the label winners only (issue #419): every
-  // other pad keeps its base sprite (the affordance) with no icon.
+  // Silhouette icons ride the label winners at full detail; every
+  // other pad keeps a compact silhouette (issue #420: identifiable
+  // as a weapon with no label). The vector ring plus silhouette is
+  // the pad now (issue #420 floor-pad treatment): the old `pads/`
+  // badge card and the white pulse halo painted over the gun line
+  // and pushed the filled blob to ~64px, so they are gone. The
+  // padGlowAlpha probe still reads the pulse function, untouched.
   const iconIds2D = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
+  const held2D = frame.players[0]?.weapon;
   for (const pickup of frame.pickups) {
     if (!pickup.active) {
       continue;
     }
-    paintPickup2D(ctx, px(pickup.x), py(pickup.y), cam.scale, pickup.kind, pickup.weapon, iconIds2D === null ? true : iconIds2D.has(pickup.id));
-    // Pack pad overlay plus the glow pulse (issue #267): the `pads/`
-    // card over the vector pad, then a pulsing halo whose alpha rides
-    // padGlowAlphaAt(nowMs) so samples 400ms apart always differ.
-    try {
-      const padKey = padSpriteKey(pickup.kind);
-      const padW = 40 * cam.scale;
-      const padH = 16 * cam.scale;
-      paintPadSprite(ctx, padKey, px(pickup.x), py(pickup.y), padW, padH, activeTheme.name);
-      const pulse = padGlowAlphaAt(nowMs);
-      if (Number.isFinite(pulse) && pulse > 0) {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, Math.max(0, pulse - 0.35));
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(px(pickup.x), py(pickup.y), Math.max(2, padW / 2 + 6 * cam.scale), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    } catch {
-      // Overlay best-effort only.
-    }
+    paintPickup2D(ctx, px(pickup.x), py(pickup.y), cam.scale, pickup.kind, pickup.weapon, iconIds2D === null ? true : iconIds2D.has(pickup.id), held2D);
   }
   for (const proj of frame.projectiles) {
     ctx.fillStyle = proj.kind === "grenade" ? "#a3e635" : "#f97316";

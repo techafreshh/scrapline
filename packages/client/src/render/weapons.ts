@@ -15,7 +15,7 @@
 // literal): visual alignment only, never balance tuning. The values are
 // frozen here with a sync test pinning them to WEAPON_DEFS and to
 // soldierWeaponLength, so all three tables stay single-sourced by test.
-import type { WeaponId } from "../../../core/src/weapons";
+import { WEAPONS, type WeaponId } from "../../../core/src/weapons";
 
 /** Weapon ids with in-hand art (every row of the core stat table). */
 export const WEAPON_IDS: readonly WeaponId[] = [
@@ -129,4 +129,60 @@ export function weaponSpriteFile(weapon: unknown): string {
 export function weaponMuzzle(weapon: unknown): WeaponMuzzle {
   const row = WEAPON_MUZZLES[normalizeWeaponId(weapon)] as WeaponMuzzle;
   return { x: row.x, y: row.y };
+}
+
+/**
+ * Sustained damage per second for a weapon id: damage x pellets per
+ * cooldown tick, scaled to a 60 Hz second (rocket splash excluded, it
+ * matches the direct hit). Unknown readings fall back to the pistol
+ * so bad data still compares instead of crashing paint. Pure.
+ */
+export function weaponDpsFor(weapon: unknown): number {
+  const stat = WEAPONS[normalizeWeaponId(weapon)];
+  const ticks =
+    Number.isFinite(stat.cooldownTicks) && stat.cooldownTicks > 0
+      ? stat.cooldownTicks
+      : 1;
+  return ((stat.damage * stat.pellets) / ticks) * 60;
+}
+
+/**
+ * Effective range in world px for a weapon id. Unknown readings fall
+ * back to the pistol range. Pure.
+ */
+export function weaponRangeFor(weapon: unknown): number {
+  return WEAPONS[normalizeWeaponId(weapon)].range;
+}
+
+/** Upgrade state of a weapon-pad pickup against the held weapon. */
+export type WeaponUpgrade = "upgrade" | "same" | "worse";
+
+/**
+ * Compare a weapon-pad pickup against the held weapon (issue #420):
+ * `same` when both normalize to one id (Hornet folds to SMG, unknown
+ * readings to pistol); `upgrade` when the pad wins on DPS or range;
+ * `worse` when it loses on either axis (equal on both reads `same`).
+ * Non-weapon kinds never reach this helper (pads resolve the tone in
+ * view/props), so it only compares weapon ids. Pure.
+ */
+export function weaponUpgradeFor(
+  held: unknown,
+  pickup: unknown,
+): WeaponUpgrade {
+  const have = normalizeWeaponId(held);
+  const want = normalizeWeaponId(pickup);
+  if (have === want) {
+    return "same";
+  }
+  const dpsHave = weaponDpsFor(have);
+  const dpsWant = weaponDpsFor(want);
+  const rangeHave = weaponRangeFor(have);
+  const rangeWant = weaponRangeFor(want);
+  if (dpsWant > dpsHave || rangeWant > rangeHave) {
+    return "upgrade";
+  }
+  if (dpsWant < dpsHave || rangeWant < rangeHave) {
+    return "worse";
+  }
+  return "same";
 }

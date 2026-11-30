@@ -11,6 +11,10 @@ import { describeFrame } from "../src/renderer/index";
 import {
   BOUNCE_SQUASH_DURATION_MS,
   BOUNCE_SQUASH_MIN,
+  PAD_UPGRADE_EDGE_CSS,
+  PAD_UPGRADE_EDGE_HEX,
+  PAD_WORSE_EDGE_CSS,
+  PAD_WORSE_EDGE_HEX,
   PLAQUE_H,
   PLAQUE_W,
   PICKUP_PAD_H,
@@ -20,6 +24,8 @@ import {
   bounceSquashScale,
   isPropCracked,
   pickupPaintFor,
+  pickupToneFor,
+  pickupTonePaintFor,
   propCrackStage,
   propHpFraction,
   propMaxHp,
@@ -296,8 +302,8 @@ describe("pickup detail gate (issue #419)", () => {
     const scale = 2;
     const { ctx, rects } = recordingCtx();
     paintPickup2D(ctx, 500, 300, scale, "health", undefined, true);
-    // Base + edge + plaque + plaque stroke + cross arms.
-    expect(rects).toHaveLength(6);
+    // Base + edge + tone ring + plaque + plaque stroke + cross arms.
+    expect(rects).toHaveLength(7);
     const plaque = rects.find(
       (r) => r[2] === PLAQUE_W * scale && r[3] === PLAQUE_H * scale,
     );
@@ -312,19 +318,21 @@ describe("pickup detail gate (issue #419)", () => {
       "rocket",
       true,
     );
-    // Base + edge + plaque rects plus the gun stroke.
-    expect(stub.rects).toHaveLength(3);
-    expect(stub.strokes).toBe(1);
+    // Base + edge + ring + plaque rects plus ring and gun strokes.
+    expect(stub.rects).toHaveLength(4);
+    expect(stub.strokes).toBe(2);
   });
 
-  it("skips the plaque and icon when detail is false, keeping base and edge", async () => {
+  it("paints a compact silhouette with no plaque when detail is false", async () => {
     const { paintPickup2D, paintPickupPixi } = await import(
       "../src/view/props"
     );
     const scale = 2;
     const { ctx, rects } = recordingCtx();
     paintPickup2D(ctx, 500, 300, scale, "health", undefined, false);
-    expect(rects).toHaveLength(2);
+    // Issue #420: far pads stay identifiable — base + edge + ring plus
+    // the compact cross arms, but no plaque frame.
+    expect(rects).toHaveLength(5);
     expect(rects[0]?.[2]).toBe(PICKUP_PAD_W * scale);
     expect(rects[0]?.[3]).toBe(PICKUP_PAD_H * scale);
     expect(
@@ -334,8 +342,9 @@ describe("pickup detail gate (issue #419)", () => {
     ).toBeUndefined();
     const stub = pixiStub();
     paintPickupPixi(stub.graphics, 500, 300, scale, "weapon", "rocket", false);
-    expect(stub.rects).toHaveLength(2);
-    expect(stub.strokes).toBe(0);
+    // Base + edge + ring rects plus ring and compact-gun strokes.
+    expect(stub.rects).toHaveLength(3);
+    expect(stub.strokes).toBe(2);
     expect(
       stub.rects.find(
         (r) => r[2] === PLAQUE_W * scale && r[3] === PLAQUE_H * scale,
@@ -347,7 +356,130 @@ describe("pickup detail gate (issue #419)", () => {
     const { paintPickup2D } = await import("../src/view/props");
     const { ctx, rects } = recordingCtx();
     paintPickup2D(ctx, 500, 300, 2, "grenades", undefined);
-    // Base + edge + plaque + plaque stroke (grenade arcs are strokes).
+    // Base + edge + ring + plaque + plaque stroke (grenade arcs are strokes).
     expect(rects.length).toBeGreaterThan(2);
+  });
+});
+
+describe("weapon pad upgrade cue (issue #420)", () => {
+  /** Pixi graphics recorder tracking circles as well as rects/strokes. */
+  function pixiProbe(): {
+    graphics: {
+      rect(x: number, y: number, w: number, h: number): unknown;
+      fill(style: unknown): unknown;
+      circle(x: number, y: number, r: number): unknown;
+      moveTo(x: number, y: number): unknown;
+      lineTo(x: number, y: number): unknown;
+      stroke(style?: unknown): unknown;
+    };
+    rects: number[][];
+    circles: number;
+    strokes: number;
+  } {
+    const rects: number[][] = [];
+    let circles = 0;
+    let strokes = 0;
+    const noop = (): unknown => undefined;
+    return {
+      graphics: {
+        rect: (x: number, y: number, w: number, h: number): unknown => {
+          rects.push([x, y, w, h]);
+          return undefined;
+        },
+        fill: noop,
+        circle: (): unknown => {
+          circles += 1;
+          return undefined;
+        },
+        moveTo: noop,
+        lineTo: noop,
+        stroke: (): unknown => {
+          strokes += 1;
+          return undefined;
+        },
+      },
+      rects,
+      get circles(): number {
+        return circles;
+      },
+      get strokes(): number {
+        return strokes;
+      },
+    };
+  }
+
+  it("keeps the slim pad box inside the 4% width budget at 1280x720", () => {
+    // At 1280x720 the 640x360 logical store scales 2x; the default
+    // zoom paints world px at 0.5, so the CSS footprint is padW wide.
+    expect(PICKUP_PAD_W).toBe(32);
+    expect(PICKUP_PAD_H).toBe(12);
+    const cssWidth = PICKUP_PAD_W * 0.5 * 2;
+    expect(cssWidth / 1280).toBeLessThanOrEqual(0.04);
+  });
+
+  it("resolves the tone from the held weapon, neutral without one", () => {
+    expect(pickupToneFor("weapon", "sniper", "pistol")).toBe("upgrade");
+    expect(pickupToneFor("weapon", "pistol", "sniper")).toBe("worse");
+    expect(pickupToneFor("weapon", "rifle", "rifle")).toBe("same");
+    expect(pickupToneFor("weapon", "hornet", "smg")).toBe("same");
+    // GREN/HP share the treatment but never compare weapons.
+    expect(pickupToneFor("health", undefined, "pistol")).toBe("same");
+    expect(pickupToneFor("grenades", undefined, "sniper")).toBe("same");
+    // Headless renders with no held weapon stay neutral.
+    expect(pickupToneFor("weapon", "sniper", undefined)).toBe("same");
+    expect(pickupToneFor("weapon", "sniper", null)).toBe("same");
+    expect(pickupToneFor("weapon", "sniper", "")).toBe("same");
+  });
+
+  it("tints the edge gold for upgrades and slate for worse pads", () => {
+    expect(pickupTonePaintFor("weapon", "upgrade")).toEqual({
+      edgeHex: PAD_UPGRADE_EDGE_HEX,
+      edgeCss: PAD_UPGRADE_EDGE_CSS,
+    });
+    expect(PAD_UPGRADE_EDGE_CSS).toBe("#fbbf24");
+    expect(pickupTonePaintFor("weapon", "worse")).toEqual({
+      edgeHex: PAD_WORSE_EDGE_HEX,
+      edgeCss: PAD_WORSE_EDGE_CSS,
+    });
+    expect(PAD_WORSE_EDGE_CSS).toBe("#64748b");
+    // Neutral keeps the per-kind edge, so GREN/HP read as before.
+    expect(pickupTonePaintFor("weapon", "same")).toEqual(
+      pickupPaintFor("weapon"),
+    );
+    expect(pickupTonePaintFor("health", "same").edgeCss).toBe("#22c55e");
+    expect(pickupTonePaintFor("grenades", "upgrade").edgeCss).toBe(
+      PAD_UPGRADE_EDGE_CSS,
+    );
+  });
+
+  it("paints no filled halo badge, only the pad box plus ring", async () => {
+    const { paintPickupPixi } = await import("../src/view/props");
+    const probe = pixiProbe();
+    paintPickupPixi(probe.graphics, 500, 300, 2, "weapon", "rifle", true);
+    // The old glow painted two filled halo circles around the pad;
+    // the floor-pad treatment paints one stroked muzzle dot at most.
+    expect(probe.circles).toBeLessThanOrEqual(1);
+    // Filled footprint stays the slim pad box (ring is stroke-only).
+    const pad = probe.rects.find(
+      (r) => r[2] === PICKUP_PAD_W * 2 && r[3] === PICKUP_PAD_H * 2,
+    );
+    expect(pad).toBeDefined();
+  });
+
+  it("carries the tone into pixels: gold-edged upgrade, gray worse", async () => {
+    const { paintPickup2D } = await import("../src/view/props");
+    const up = recordingCtx();
+    paintPickup2D(up.ctx, 500, 300, 2, "weapon", "sniper", true, "pistol");
+    // The gun line strokes last in the sniper plaque colour.
+    expect(up.ctx.strokeStyle).toBe("#93C5FD");
+    const down = recordingCtx();
+    paintPickup2D(down.ctx, 500, 300, 2, "weapon", "pistol", true, "sniper");
+    // A worse pad desaturates the gun and its muzzle dot to slate.
+    expect(down.ctx.strokeStyle).toBe(PAD_WORSE_EDGE_CSS);
+    expect(down.ctx.fillStyle).toBe(PAD_WORSE_EDGE_CSS);
+    // Neutral (no held weapon) keeps the kind edge on the strip.
+    const neutral = recordingCtx();
+    paintPickup2D(neutral.ctx, 500, 300, 2, "health", undefined, true);
+    expect(neutral.ctx.fillStyle).toBe("#22c55e");
   });
 });

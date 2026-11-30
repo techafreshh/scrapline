@@ -10,10 +10,7 @@
 // squash to BOUNCE_SQUASH_MIN at 300ms after a bounce event, then ease
 // back to idle by BOUNCE_SQUASH_DURATION_MS.
 import { BARREL_HP, CRATE_HP } from "../../../core/src/constants";
-import {
-  paintGlowHalo2D,
-  paintGlowHaloPixi,
-} from "../fx/filters";
+import { weaponUpgradeFor } from "../render/weapons";
 
 /** HP fraction at or below which a prop reads cracked. */
 export const PROP_CRACK_FRACTION = 0.5;
@@ -25,10 +22,11 @@ export const BOUNCE_SQUASH_MIN = 0.6;
 /** Elapsed ms of peak squash (mid-cycle, the 300ms probe point). */
 export const BOUNCE_SQUASH_PEAK_MS = BOUNCE_SQUASH_DURATION_MS / 2;
 
-/** Weapon-pad base size in world px (matches the sliced pad base 40x16). */
-export const PICKUP_PAD_W = 40;
-/** Weapon-pad base height in world px. */
-export const PICKUP_PAD_H = 16;
+/** Pickup-pad base width in world px (issue #420: slimmed from 40 so the
+  pad ring plus silhouette stays under 4% of a 1280px-wide stage). */
+export const PICKUP_PAD_W = 32;
+/** Pickup-pad base height in world px (slimmed from 16 with the width). */
+export const PICKUP_PAD_H = 12;
 /** Icon plaque size in world px (centered on the pad). */
 export const PLAQUE_W = 18;
 /** Icon plaque height in world px. */
@@ -273,6 +271,61 @@ export function pickupPaintFor(kind: unknown): PickupPaint {
   return { edgeHex: 0x22d3ee, edgeCss: "#22d3ee" };
 }
 
+/** Upgrade-cue edge: vivid gold reads "take it" on every theme. */
+export const PAD_UPGRADE_EDGE_HEX = 0xfbbf24;
+export const PAD_UPGRADE_EDGE_CSS = "#fbbf24";
+/** Worse-cue edge: desaturated slate reads "skip it" on every theme. */
+export const PAD_WORSE_EDGE_HEX = 0x64748b;
+export const PAD_WORSE_EDGE_CSS = "#64748b";
+
+/** Upgrade tone of a weapon pad against the held weapon (issue #420). */
+export type PickupTone = "upgrade" | "same" | "worse";
+
+/**
+ * Tone for a pickup: weapon pads compare the held weapon (DPS or
+ * range wins read `upgrade`, losses read `worse`); health, grenade,
+ * and unknown-kind pads always read `same` so GREN/HP keep their
+ * kind edge while sharing the slimmer ring treatment. A missing held
+ * weapon reads neutral (`same`) so headless renders never mistint.
+ * Pure: no DOM, no clock reads.
+ */
+export function pickupToneFor(
+  kind: unknown,
+  weapon: unknown,
+  held: unknown,
+): PickupTone {
+  if (typeof kind === "string" && kind.trim().toLowerCase() === "weapon") {
+    if (held === null || held === undefined) {
+      return "same";
+    }
+    if (typeof held === "string" && held.trim() === "") {
+      return "same";
+    }
+    return weaponUpgradeFor(held, weapon);
+  }
+  return "same";
+}
+
+/**
+ * Edge paint for a pickup under an upgrade tone: `upgrade` tints the
+ * ring vivid gold, `worse` desaturates it to slate, `same` keeps the
+ * per-kind edge so GREN/HP and neutral weapons read as before. The
+ * fixed hexes survive every theme grade, so the cue is consistent on
+ * kilima, dune, and frostbite. Pure.
+ */
+export function pickupTonePaintFor(
+  kind: unknown,
+  tone: unknown,
+): PickupPaint {
+  if (tone === "upgrade") {
+    return { edgeHex: PAD_UPGRADE_EDGE_HEX, edgeCss: PAD_UPGRADE_EDGE_CSS };
+  }
+  if (tone === "worse") {
+    return { edgeHex: PAD_WORSE_EDGE_HEX, edgeCss: PAD_WORSE_EDGE_CSS };
+  }
+  return pickupPaintFor(kind);
+}
+
 /**
  * Bounce squash scale for an elapsed-ms reading since the trigger.
  * Half-sine ease: 1 at trigger, BOUNCE_SQUASH_MIN at the 300ms peak,
@@ -429,15 +482,20 @@ export function paintProp2D(
 }
 
 /**
- * Paint one pickup in Pixi centered on (cx, cy): the dark pad base
- * with the per-kind lit edge, the centered plaque frame, and the
- * centered icon (weapon glyph per held weapon incl. Hornet, green
- * cross for health, olive grenade for grenades). Every icon pixel
- * sits within half the pad of the pad center by construction.
- * Detail-gated (issue #419): an explicit `false` paints only the pad
- * base plus its lit edge (the affordance) and skips the plaque frame
- * and icon, so far pads stop contributing icon clutter while staying
- * findable. Defaults to full detail.
+ * Paint one pickup in Pixi centered on (cx, cy): the dark floor pad
+ * with its tone-lit edge plus a thin tone ring (stroke-only, so the
+ * filled footprint stays the pad box), the centered plaque frame,
+ * and the centered silhouette (weapon glyph per held weapon incl.
+ * Hornet, green cross for health, olive grenade for grenades). Every
+ * icon pixel sits within half the pad of the pad center by
+ * construction. Issue #420: the old filled halo badge is gone (it
+ * alone spanned ~64px), and the edge/ring carry the upgrade tone
+ * (gold for an upgrade, slate when worse, kind edge when neutral) so
+ * the comparison reads from colour on every theme. Detail-gated
+ * (issue #419): an explicit `false` skips the plaque frame and paints
+ * a compact silhouette, so far pads stay identifiable as weapons
+ * without the full icon weight. Defaults to full detail; the trailing
+ * held weapon drives the tone (absent reads neutral).
  */
 export function paintPickupPixi(
   graphics: PropsPixiGraphics,
@@ -447,28 +505,32 @@ export function paintPickupPixi(
   kind: unknown,
   weapon: unknown,
   detail: unknown = true,
+  held: unknown = undefined,
 ): void {
-  const pad = pickupPaintFor(kind);
+  const tone = pickupToneFor(kind, weapon, held);
+  const pad = pickupTonePaintFor(kind, tone);
   const padW = PICKUP_PAD_W * scale;
   const padH = PICKUP_PAD_H * scale;
   const plaqueW = PLAQUE_W * scale;
   const plaqueH = PLAQUE_H * scale;
-  // Glow halo behind the pad: per-kind outer band over a white-hot
-  // core, so the 6px-outside-edge sample reads >20% above background
-  // on every theme (both backends, all qualities).
-  paintGlowHaloPixi(graphics, cx, cy, padW / 2, scale, pad.edgeHex);
+  // Floor pad: dark base, tone-lit edge strip, thin tone ring. The
+  // ring is stroke-only so the pad reads as a floor object, not the
+  // old filled badge blob.
   graphics.rect(cx - padW / 2, cy - padH / 2, padW, padH);
   graphics.fill(0x1f2937);
   graphics.rect(cx - padW / 2, cy + padH / 2 - Math.max(1, 2 * scale), padW, Math.max(1, 2 * scale));
   graphics.fill(pad.edgeHex);
-  if (detail === false) {
-    return;
+  graphics.rect(cx - padW / 2, cy - padH / 2, padW, padH);
+  graphics.stroke({ width: Math.max(1, scale), color: pad.edgeHex });
+  // Compact silhouettes skip the plaque frame (issue #419 far pads).
+  const glyph = detail === false ? 0.6 : 1;
+  if (detail !== false) {
+    graphics.rect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
+    graphics.fill(0x0b1020);
   }
-  graphics.rect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
-  graphics.fill(0x0b1020);
   const key = typeof kind === "string" ? kind.trim().toLowerCase() : "";
   if (key === "health") {
-    const armL = Math.max(1, 10 * scale);
+    const armL = Math.max(1, 10 * scale * glyph);
     const armT = Math.max(1, 4 * scale);
     graphics.rect(cx - armL / 2, cy - armT / 2, armL, armT);
     graphics.fill(pad.edgeHex);
@@ -477,30 +539,34 @@ export function paintPickupPixi(
     return;
   }
   if (key === "grenades" || key === "grenade") {
-    const r = Math.max(2, 5 * scale);
+    const r = Math.max(2, 5 * scale * glyph);
     graphics.circle(cx, cy + scale, r);
     graphics.fill(0xa3e635);
     graphics.circle(cx - r * 0.3, cy, Math.max(1, r * 0.35));
     graphics.fill(0xd9f99d);
-    graphics.moveTo(cx + r * 0.4, cy - r - 2 * scale);
-    graphics.lineTo(cx + r + 2 * scale, cy - r - 2 * scale);
-    graphics.stroke({ width: Math.max(1, scale), color: 0xe2e8f0 });
+    if (detail !== false) {
+      graphics.moveTo(cx + r * 0.4, cy - r - 2 * scale);
+      graphics.lineTo(cx + r + 2 * scale, cy - r - 2 * scale);
+      graphics.stroke({ width: Math.max(1, scale), color: 0xe2e8f0 });
+    }
     return;
   }
   const plaque = weaponPlaqueFor(weapon);
-  const gunL = plaque.length * scale;
-  const gunW = Math.max(1.5, 3 * scale);
+  const gunL = plaque.length * scale * glyph;
+  const gunW = Math.max(1.5, 3 * scale * glyph);
+  const gunHex = tone === "worse" ? PAD_WORSE_EDGE_HEX : plaque.colorHex;
+  const dotHex = tone === "worse" ? PAD_WORSE_EDGE_HEX : 0xfde047;
   graphics.moveTo(cx - gunL / 2, cy);
   graphics.lineTo(cx + gunL / 2, cy);
-  graphics.stroke({ width: gunW, color: plaque.colorHex });
-  graphics.circle(cx + gunL / 2, cy, Math.max(1, 1.5 * scale));
-  graphics.fill(0xfde047);
+  graphics.stroke({ width: gunW, color: gunHex });
+  graphics.circle(cx + gunL / 2, cy, Math.max(1, 1.5 * scale * glyph));
+  graphics.fill(dotHex);
 }
 
 /**
  * Paint one pickup on a 2D canvas (mirrors paintPickupPixi, including
- * the issue #419 detail gate: explicit `false` keeps the pad base
- * plus edge and skips the plaque frame and icon).
+ * the issue #419 detail gate: explicit `false` keeps the pad plus
+ * edge and paints a compact silhouette with no plaque frame).
  */
 export function paintPickup2D(
   ctx: CanvasRenderingContext2D,
@@ -510,29 +576,34 @@ export function paintPickup2D(
   kind: unknown,
   weapon: unknown,
   detail: unknown = true,
+  held: unknown = undefined,
 ): void {
-  const pad = pickupPaintFor(kind);
+  const tone = pickupToneFor(kind, weapon, held);
+  const pad = pickupTonePaintFor(kind, tone);
   const padW = PICKUP_PAD_W * scale;
   const padH = PICKUP_PAD_H * scale;
   const plaqueW = PLAQUE_W * scale;
   const plaqueH = PLAQUE_H * scale;
-  // Glow halo behind the pad (mirrors paintPickupPixi).
-  paintGlowHalo2D(ctx, cx, cy, padW / 2, scale, pad.edgeCss);
+  // Floor pad (mirrors paintPickupPixi): no halo badge, stroke-only
+  // tone ring over the dark base plus edge strip.
   ctx.fillStyle = "#1f2937";
   ctx.fillRect(cx - padW / 2, cy - padH / 2, padW, padH);
   ctx.fillStyle = pad.edgeCss;
   ctx.fillRect(cx - padW / 2, cy + padH / 2 - Math.max(1, 2 * scale), padW, Math.max(1, 2 * scale));
-  if (detail === false) {
-    return;
+  ctx.strokeStyle = pad.edgeCss;
+  ctx.lineWidth = Math.max(1, scale);
+  ctx.strokeRect(cx - padW / 2, cy - padH / 2, padW, padH);
+  const glyph = detail === false ? 0.6 : 1;
+  if (detail !== false) {
+    ctx.fillStyle = "#0b1020";
+    ctx.fillRect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
   }
-  ctx.fillStyle = "#0b1020";
-  ctx.fillRect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
-  ctx.strokeStyle = "#e2e8f0";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
   const key = typeof kind === "string" ? kind.trim().toLowerCase() : "";
   if (key === "health") {
-    const armL = Math.max(1, 10 * scale);
+    const armL = Math.max(1, 10 * scale * glyph);
     const armT = Math.max(1, 4 * scale);
     ctx.fillStyle = pad.edgeCss;
     ctx.fillRect(cx - armL / 2, cy - armT / 2, armL, armT);
@@ -540,7 +611,7 @@ export function paintPickup2D(
     return;
   }
   if (key === "grenades" || key === "grenade") {
-    const r = Math.max(2, 5 * scale);
+    const r = Math.max(2, 5 * scale * glyph);
     ctx.fillStyle = "#a3e635";
     ctx.beginPath();
     ctx.arc(cx, cy + scale, r, 0, Math.PI * 2);
@@ -549,25 +620,27 @@ export function paintPickup2D(
     ctx.beginPath();
     ctx.arc(cx - r * 0.3, cy, Math.max(1, r * 0.35), 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = Math.max(1, scale);
-    ctx.beginPath();
-    ctx.moveTo(cx + r * 0.4, cy - r - 2 * scale);
-    ctx.lineTo(cx + r + 2 * scale, cy - r - 2 * scale);
-    ctx.stroke();
+    if (detail !== false) {
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = Math.max(1, scale);
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.4, cy - r - 2 * scale);
+      ctx.lineTo(cx + r + 2 * scale, cy - r - 2 * scale);
+      ctx.stroke();
+    }
     return;
   }
   const plaque = weaponPlaqueFor(weapon);
-  const gunL = plaque.length * scale;
-  ctx.strokeStyle = plaque.colorCss;
-  ctx.lineWidth = Math.max(1.5, 3 * scale);
+  const gunL = plaque.length * scale * glyph;
+  ctx.strokeStyle = tone === "worse" ? PAD_WORSE_EDGE_CSS : plaque.colorCss;
+  ctx.lineWidth = Math.max(1.5, 3 * scale * glyph);
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(cx - gunL / 2, cy);
   ctx.lineTo(cx + gunL / 2, cy);
   ctx.stroke();
-  ctx.fillStyle = "#fde047";
+  ctx.fillStyle = tone === "worse" ? PAD_WORSE_EDGE_CSS : "#fde047";
   ctx.beginPath();
-  ctx.arc(cx + gunL / 2, cy, Math.max(1, 1.5 * scale), 0, Math.PI * 2);
+  ctx.arc(cx + gunL / 2, cy, Math.max(1, 1.5 * scale * glyph), 0, Math.PI * 2);
   ctx.fill();
 }

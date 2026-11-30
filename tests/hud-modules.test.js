@@ -409,7 +409,7 @@ test("name tags and pad labels ride team and pickup accents (issue #349)", async
     path.join(ROOT, "packages", "client", "src", "ui", "padlabels.ts"),
     "utf8",
   );
-  assert.match(pads, /pickupPaintFor/, "pad labels must read the pickup accent");
+  assert.match(pads, /pickupTonePaintFor|pickupPaintFor/, "pad labels must read the pickup accent");
   assert.match(pads, /data-accent/, "pad labels must mirror the accent for probes");
   const char = fs.readFileSync(
     path.join(ROOT, "packages", "client", "src", "view", "character.ts"),

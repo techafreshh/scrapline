@@ -165,7 +165,9 @@ export function spawnMuzzleFlash(out: Particle[], x: number, y: number, aim: num
  * fixed fan, drifting slowly so they read as a surface-tinted burst.
  * When tintHex/tintCss are supplied (theme surface color), the first
  * two sparks carry the tint; the rest stay hot white/yellow for
- * luminance. Pure: no DOM, no clock, no randomness.
+ * luminance. The optional count emits only the first fan entries
+ * (issue #422 minor burst) without touching IMPACT_COUNT. Pure: no
+ * DOM, no clock, no randomness.
  */
 export function spawnImpact(
   out: Particle[],
@@ -173,8 +175,12 @@ export function spawnImpact(
   y: number,
   tintHex?: number,
   tintCss?: string,
+  count: number = IMPACT_COUNT,
 ): void {
-  for (let k = 0; k < IMPACT_COUNT; k += 1) {
+  const total = Number.isFinite(count)
+    ? Math.min(Math.max(0, Math.floor(count)), IMPACT_COUNT)
+    : IMPACT_COUNT;
+  for (let k = 0; k < total; k += 1) {
     const angle = (k / IMPACT_COUNT) * Math.PI * 2;
     const speed = 0.8 + (k % 3) * 0.5;
     const dist = 2 + (k % 3) * 2;

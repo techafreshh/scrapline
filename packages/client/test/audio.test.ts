@@ -4,7 +4,7 @@
 // builders, behavior assertions, no padding, no DOM needed).
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SFX_PRESETS,
   SFX_WEAPONS,
@@ -313,6 +313,37 @@ describe("play mirror", () => {
     playDryFire();
     const w = (globalThis as unknown as { window: Window }).window;
     expect(w.__audio?.lastPlayed).toHaveLength(1);
+  });
+
+  it("throttles back-to-back grunts to one mirror entry", () => {
+    const tracked = trackedFactory();
+    setAudioContextFactory(tracked.factory);
+    ensureAudioOnGesture();
+    playGrunt();
+    playGrunt();
+    const w = (globalThis as unknown as { window: Window }).window;
+    expect(w.__audio?.lastPlayed).toHaveLength(1);
+    expect(w.__audio?.lastPlayed[0]?.name).toBe("grunt");
+  });
+
+  it("mirrors grunts 300ms apart with an injected clock", () => {
+    const tracked = trackedFactory();
+    setAudioContextFactory(tracked.factory);
+    ensureAudioOnGesture();
+    const nowSpy = vi.spyOn(performance, "now");
+    try {
+      nowSpy.mockReturnValue(1000);
+      playGrunt();
+      nowSpy.mockReturnValue(1100);
+      playGrunt();
+      nowSpy.mockReturnValue(1300);
+      playGrunt();
+      const w = (globalThis as unknown as { window: Window }).window;
+      const names = (w.__audio?.lastPlayed ?? []).map((entry) => entry.name);
+      expect(names).toEqual(["grunt", "grunt"]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("caps the mirror at the newest entries", () => {

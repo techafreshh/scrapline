@@ -21,6 +21,8 @@ export interface LastPlayedEntry {
 const LAST_PLAYED_CAP = 16;
 /** Dry-fire clicks throttle to one play per window (held trigger). */
 const DRY_FIRE_THROTTLE_MS = 150;
+/** Damage grunts throttle to one play per bundle window (issue #422). */
+const GRUNT_THROTTLE_MS = 250;
 /** First-visit master volume (mirrors DEFAULT_VOLUME in settings.ts). */
 const FALLBACK_VOLUME = 0.8;
 
@@ -33,6 +35,7 @@ let currentJetLevel = 0;
 let factoryOverride: (() => AudioContext | null) | null = null;
 let currentVolume = FALLBACK_VOLUME;
 let lastDryFireAt = -Infinity;
+let lastGruntAt = -Infinity;
 
 /** Inject the AudioContext factory (tests); null restores the default. */
 export function setAudioContextFactory(
@@ -52,6 +55,7 @@ export function resetAudioForTests(): void {
   factoryOverride = null;
   currentVolume = FALLBACK_VOLUME;
   lastDryFireAt = -Infinity;
+  lastGruntAt = -Infinity;
 }
 
 /** The lazily created context, or null before the first gesture. */
@@ -507,11 +511,16 @@ export function playLand(): void {
   );
 }
 
-/** Low saw drop when the local player takes damage. */
+/** Low saw drop when the local player takes damage (bundle-throttled). */
 export function playGrunt(): void {
   if (ctx === null) {
     return;
   }
+  const t = nowMs();
+  if (t - lastGruntAt < GRUNT_THROTTLE_MS) {
+    return;
+  }
+  lastGruntAt = t;
   const preset = SFX_PRESETS.grunt;
   emit(
     "grunt",

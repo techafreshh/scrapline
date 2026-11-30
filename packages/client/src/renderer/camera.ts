@@ -49,6 +49,15 @@ export const MAX_VIEW_W = 2100;
 export const MAX_VIEW_H = 1280;
 /** Trauma decay per second (linear). */
 export const TRAUMA_DECAY = 0.8;
+/** Damage that earns a full 0.5-kick hit (sniper bodyshot reference). */
+export const DAMAGE_REFERENCE = 60;
+/**
+ * Sustained-fire trauma ceiling (issue #417): chip damage (SMG 11,
+ * rifle 17) can never stack the total above this band, so continuous
+ * fire rattles instead of pinning trauma at 1.0. Single heavy hits
+ * (sniper 95 -> 0.5 kick) exceed the ceiling on their own merit.
+ */
+export const SUSTAINED_TRAUMA_CAP = 0.35;
 /** Screen-px shake amplitude at trauma 1 at the reference zoom (scale == CAMERA_ZOOM), scaling with trauma squared; world offset is MAX_SHAKE_PX / CAMERA_ZOOM. */
 export const MAX_SHAKE_PX = 14;
 /** Zoom lerp rate per second toward the target multiplier. */
@@ -68,6 +77,12 @@ export interface Camera {
   targetZoom: number;
   /** Screen-shake trauma in [0, 1]; decays linearly per frame. */
   trauma: number;
+  /**
+   * Comfort multiplier for the shake amplitude (issue #417): 1 is
+   * full shake, 0.5 reduced, 0 off. Wired from the persisted shake
+   * setting by main.ts (per-frame cache, never storage in the loop).
+   */
+  shakeScale: number;
   /** Current screen-px shake offset (backing-store px). */
   shakeX: number;
   /** Current screen-px shake offset (backing-store px). */
@@ -99,6 +114,7 @@ export function createCamera(arenaW: number, arenaH: number): Camera {
     zoom: 1,
     targetZoom: 1,
     trauma: 0,
+    shakeScale: 1,
     shakeX: 0,
     shakeY: 0,
     time: 0,
@@ -159,8 +175,17 @@ export function updateCamera(
   cam.trauma = Math.max(0, cam.trauma - TRAUMA_DECAY * dt);
   // Quadrature sinusoids: magnitude stays exactly the amplitude, so the
   // offset never samples near zero on the frame a probe happens to poll.
+  // The comfort scale (issue #417) gates the amplitude: Off reads 0
+  // (non-finite/corrupt scales fall back to full, never to a NaN offset).
+  const comfort = Number.isFinite(cam.shakeScale)
+    ? Math.min(1, Math.max(0, cam.shakeScale as number))
+    : 1;
   const amp =
-    MAX_SHAKE_PX * (cam.scale / CAMERA_ZOOM) * cam.trauma * cam.trauma;
+    MAX_SHAKE_PX *
+    (cam.scale / CAMERA_ZOOM) *
+    cam.trauma *
+    cam.trauma *
+    comfort;
   const phase = cam.time * SHAKE_FREQ;
   cam.shakeX = amp * Math.sin(phase);
   cam.shakeY = amp * Math.cos(phase);
@@ -169,6 +194,43 @@ export function updateCamera(
 /** Add trauma, clamped to [0, 1]. */
 export function addTrauma(cam: Camera, amount: number): void {
   cam.trauma = Math.min(1, Math.max(0, cam.trauma + amount));
+}
+
+/**
+ * Damage-scaled hit kick (issue #417): 0.5 * min(1, amount / 60), so
+ * chip damage rattles (SMG 11 -> ~0.09) and a sniper bodyshot kicks
+ * (95 -> 0.5). Non-finite or non-positive damage reads 0 (no shake).
+ */
+export function traumaForDamage(amount: unknown): number {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    return 0;
+  }
+  return 0.5 * Math.min(1, amount / DAMAGE_REFERENCE);
+}
+
+/**
+ * Cap-aware trauma add for repeated hits (issue #417): the total can
+ * never stack above max(SUSTAINED_TRAUMA_CAP, kick), so sustained
+ * chip fire pins at 0.35 while a single heavy kick still lands fully.
+ * Non-finite or non-positive kicks are no-ops (never clamp a live kick
+ * down on a garbage hit).
+ */
+export function addCappedTrauma(cam: Camera, kick: number): void {
+  if (!Number.isFinite(kick) || kick <= 0) {
+    return;
+  }
+  const ceiling = Math.min(1, Math.max(SUSTAINED_TRAUMA_CAP, kick));
+  cam.trauma = Math.min(ceiling, cam.trauma + kick);
+}
+
+/**
+ * Damage-scaled, sustained-capped hit (issue #417): the one call for
+ * a bullet landing on the local player. Combines traumaForDamage with
+ * addCappedTrauma so SMG streams rattle at <= 0.35 while a sniper
+ * bodyshot still kicks to 0.5 momentarily.
+ */
+export function addHitTrauma(cam: Camera, amount: unknown): void {
+  addCappedTrauma(cam, traumaForDamage(amount));
 }
 
 /** Minimal projectile identity for launch detection (World Projectile compatible). */

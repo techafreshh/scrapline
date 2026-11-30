@@ -6,6 +6,7 @@
 // stays unit-testable under node. Critical HP bypasses the window and
 // escalates to the existing loud tier (hp-low CSS + hurt pulse).
 import { hpStateFor } from "./hud";
+import { traumaForDamage } from "../renderer/camera";
 
 /** Bundle window in ms: at most 4 grunt+flash+shake bundles/second. */
 export const HIT_FEEDBACK_WINDOW_MS = 250;
@@ -61,6 +62,21 @@ export function shouldPlayHitBundle(
 /** Camera trauma for a bundle hit: loud tier at critical HP. */
 export function hitTraumaFor(hp: unknown): number {
   return hpStateFor(hp) === "low" ? HIT_TRAUMA_CRITICAL : HIT_TRAUMA_SUBTLE;
+}
+
+/**
+ * Camera kick for a bundled local hit (issue #417): the damage-scaled
+ * kick (SMG 11 -> ~0.09, sniper 95 -> 0.5), floored to the loud tier
+ * at critical HP so the #422 low-HP escalation still reads. Pure:
+ * the caller routes the result through addCappedTrauma, which keeps
+ * sustained chip fire at the 0.35 band.
+ */
+export function hitKickForDamage(amount: unknown, hp: unknown): number {
+  const scaled = traumaForDamage(amount);
+  if (hpStateFor(hp) === "low") {
+    return Math.max(HIT_TRAUMA_CRITICAL, scaled);
+  }
+  return scaled;
 }
 
 /** Per-damage particle tier for the draw path. */

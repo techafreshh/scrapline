@@ -6,31 +6,38 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MUSIC_VOLUME,
   DEFAULT_QUALITY,
+  DEFAULT_SHAKE,
   DEFAULT_SHOW_NAME_TAGS,
   DEFAULT_VOLUME,
   FULLSCREEN_KEY,
   SETTINGS_MUSIC_VOLUME_KEY,
   SETTINGS_QUALITY_KEY,
+  SETTINGS_SHAKE_KEY,
   SETTINGS_VOLUME_KEY,
   SHOW_NAMETAGS_KEY,
   bindSettings,
   loadFullscreen,
   loadMusicVolume,
   loadQuality,
+  loadShake,
   loadShowNameTags,
   loadVolume,
   parseFullscreen,
   parseMusicVolume,
   parseQuality,
+  parseShake,
   parseShowNameTags,
   parseVolume,
   saveFullscreen,
   saveMusicVolume,
   saveQuality,
+  saveShake,
   saveShowNameTags,
   saveVolume,
+  shakeScaleFor,
   toggleFullscreen,
   toggleQuality,
+  toggleShake,
   toggleShowNameTags,
 } from "../src/settings";
 import type { SetupStorage } from "../src/setup";
@@ -558,6 +565,149 @@ describe("quality binder", () => {
     expect(storage.getItem(SETTINGS_QUALITY_KEY)).toBe("low");
     await expect(toggleQuality(doc, storage)).resolves.toBe("high");
     expect(storage.getItem(SETTINGS_QUALITY_KEY)).toBe("high");
+  });
+});
+
+describe("parseShake", () => {
+  it("treats only off variants as off", () => {
+    expect(parseShake("off")).toBe("off");
+    expect(parseShake("OFF")).toBe("off");
+    expect(parseShake(" off ")).toBe("off");
+    expect(parseShake("0")).toBe("off");
+    expect(parseShake("false")).toBe("off");
+    expect(parseShake("no")).toBe("off");
+    expect(parseShake("none")).toBe("off");
+    expect(parseShake(false)).toBe("off");
+    expect(parseShake(0)).toBe("off");
+  });
+
+  it("treats reduced variants as reduced", () => {
+    expect(parseShake("reduced")).toBe("reduced");
+    expect(parseShake("REDUCED")).toBe("reduced");
+    expect(parseShake(" low ")).toBe("reduced");
+    expect(parseShake("half")).toBe("reduced");
+    expect(parseShake("medium")).toBe("reduced");
+    expect(parseShake("med")).toBe("reduced");
+  });
+
+  it("falls back to full on full, missing, and corrupt input", () => {
+    expect(parseShake("full")).toBe("full");
+    expect(parseShake("FULL")).toBe("full");
+    expect(parseShake("1")).toBe("full");
+    expect(parseShake("")).toBe("full");
+    expect(parseShake("banana")).toBe("full");
+    expect(parseShake(undefined)).toBe("full");
+    expect(parseShake(null)).toBe("full");
+    expect(parseShake(true)).toBe("full");
+    expect(parseShake(1)).toBe("full");
+    expect(parseShake({})).toBe("full");
+  });
+});
+
+describe("loadShake/saveShake", () => {
+  it("defaults to FULL when storage is empty or absent", () => {
+    expect(DEFAULT_SHAKE).toBe("full");
+    expect(loadShake(fakeStorage())).toBe("full");
+    expect(loadShake(null)).toBe("full");
+    expect(loadShake(undefined)).toBe("full");
+  });
+
+  it("round-trips all three levels", () => {
+    const storage = fakeStorage();
+    saveShake(storage, "off");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("off");
+    expect(loadShake(storage)).toBe("off");
+    saveShake(storage, "reduced");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("reduced");
+    expect(loadShake(storage)).toBe("reduced");
+    saveShake(storage, "full");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("full");
+    expect(loadShake(storage)).toBe("full");
+  });
+
+  it("falls back to FULL on corrupt stored values", () => {
+    expect(loadShake(fakeStorage({ [SETTINGS_SHAKE_KEY]: "loud" }))).toBe(
+      "full",
+    );
+    expect(loadShake(fakeStorage({ [SETTINGS_SHAKE_KEY]: "" }))).toBe(
+      "full",
+    );
+  });
+
+  it("is a no-op when storage is absent", () => {
+    expect(() => saveShake(null, "off")).not.toThrow();
+    expect(() => saveShake(undefined, "off")).not.toThrow();
+  });
+});
+
+describe("shakeScaleFor", () => {
+  it("maps off to 0, reduced to 0.5, and full to 1", () => {
+    expect(shakeScaleFor("off")).toBe(0);
+    expect(shakeScaleFor("reduced")).toBe(0.5);
+    expect(shakeScaleFor("full")).toBe(1);
+    expect(shakeScaleFor("banana")).toBe(1);
+    expect(shakeScaleFor(undefined)).toBe(1);
+  });
+});
+
+describe("shake binder", () => {
+  it("prefills the button FULL by default and re-prefills on show()", () => {
+    const storage = fakeStorage();
+    const button = fakeButton("Shake: FULL");
+    const overlay = { style: { display: "none" } };
+    const binder = bindSettings(
+      fakeDocFull({ "btn-shake": button, settings: overlay }),
+      storage,
+    );
+    expect(binder.shake).toBe("full");
+    expect(button.textContent).toBe("Shake: FULL");
+    storage.setItem(SETTINGS_SHAKE_KEY, "reduced");
+    binder.show();
+    expect(binder.shake).toBe("reduced");
+    expect(button.textContent).toBe("Shake: REDUCED");
+    binder.hide();
+    expect(overlay.style.display).toBe("none");
+  });
+
+  it("click cycles full -> reduced -> off -> full with labels", async () => {
+    const storage = fakeStorage();
+    const button = fakeButton("Shake: FULL");
+    const binder = bindSettings(
+      fakeDocFull({ "btn-shake": button }),
+      storage,
+    );
+    button.fire("click");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("reduced");
+    expect(binder.shake).toBe("reduced");
+    expect(button.textContent).toBe("Shake: REDUCED");
+    button.fire("click");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("off");
+    expect(binder.shake).toBe("off");
+    expect(button.textContent).toBe("Shake: OFF");
+    button.fire("click");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("full");
+    expect(binder.shake).toBe("full");
+    expect(button.textContent).toBe("Shake: FULL");
+  });
+
+  it("no-ops when the button is missing", async () => {
+    const storage = fakeStorage();
+    const binder = bindSettings(fakeDoc({}), storage);
+    await expect(binder.toggleShake()).resolves.toBe("reduced");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("reduced");
+  });
+
+  it("resolves the cycled level through the shared toggle", async () => {
+    const storage = fakeStorage();
+    const doc = fakeDoc({});
+    await expect(toggleShake(doc, storage)).resolves.toBe("reduced");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("reduced");
+    await expect(toggleShake(doc, storage)).resolves.toBe("off");
+    await expect(toggleShake(doc, storage)).resolves.toBe("full");
+    expect(storage.getItem(SETTINGS_SHAKE_KEY)).toBe("full");
   });
 });
 

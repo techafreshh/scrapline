@@ -7,24 +7,30 @@ import { TILE_SIZE } from "../../core/src/map";
 import { World } from "../../core/src/world";
 import { WEAPONS } from "../../core/src/weapons";
 import {
+  addCappedTrauma,
+  addHitTrauma,
   addTrauma,
   CAMERA_LOOKAHEAD,
   CAMERA_ZOOM,
   cameraTarget,
   createCamera,
   cycleZoom,
+  DAMAGE_REFERENCE,
   fitScaleForArena,
   matchSpawnXs,
   MAX_SHAKE_PX,
   projectCamera,
   rocketLaunchedSince,
+  SUSTAINED_TRAUMA_CAP,
   TRAUMA_DECAY,
+  traumaForDamage,
   updateCamera,
   viewSize,
   visibleTileRange,
   ZOOM_LEVELS,
   type Camera,
 } from "../src/renderer/camera";
+import { shakeScaleFor } from "../src/settings";
 
 const ARENA_W = 40 * TILE_SIZE;
 const ARENA_H = 20 * TILE_SIZE;
@@ -295,6 +301,106 @@ describe("rocket launch shake", () => {
     const after = new Set<number>(sim.projectiles.map((p) => p.id));
     sim.step([{}, {}]);
     expect(rocketLaunchedSince(after, sim.projectiles, 1)).toBe(false);
+  });
+});
+
+describe("damage-scaled sustained-capped trauma (issue #417)", () => {
+  it("scales the kick by damage magnitude around the 60-damage reference", () => {
+    expect(DAMAGE_REFERENCE).toBe(60);
+    // Chip damage rattles: SMG 11 -> ~0.09.
+    expect(traumaForDamage(WEAPONS.smg.damage)).toBeCloseTo(
+      0.5 * (11 / 60),
+      9,
+    );
+    // A sniper bodyshot kicks: 95 -> 0.5.
+    expect(traumaForDamage(WEAPONS.sniper.damage)).toBeCloseTo(0.5, 9);
+    expect(traumaForDamage(60)).toBeCloseTo(0.5, 9);
+    expect(traumaForDamage(120)).toBeCloseTo(0.5, 9);
+    // Garbage damage never shakes and never clamps a live kick down.
+    expect(traumaForDamage(0)).toBe(0);
+    expect(traumaForDamage(-5)).toBe(0);
+    expect(traumaForDamage(NaN)).toBe(0);
+    expect(traumaForDamage(undefined)).toBe(0);
+  });
+
+  it("keeps sustained SMG fire at or under 0.4 trauma", () => {
+    expect(SUSTAINED_TRAUMA_CAP).toBeLessThanOrEqual(0.4);
+    const cam = createCamera(ARENA_W, ARENA_H);
+    // SMG cadence: one hit every 5 ticks (12/s) for five seconds.
+    for (let i = 0; i < 60; i += 1) {
+      addHitTrauma(cam, WEAPONS.smg.damage);
+      updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 1 / 12);
+      expect(cam.trauma).toBeLessThanOrEqual(0.4);
+    }
+    expect(cam.trauma).toBeLessThanOrEqual(0.4);
+    expect(cam.trauma).toBeGreaterThan(0);
+  });
+
+  it("keeps sustained rifle fire at or under 0.4 trauma", () => {
+    const cam = createCamera(ARENA_W, ARENA_H);
+    // Rifle cadence: one hit every 7 ticks for five seconds.
+    for (let i = 0; i < 43; i += 1) {
+      addHitTrauma(cam, WEAPONS.rifle.damage);
+      updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 7 / 60);
+      expect(cam.trauma).toBeLessThanOrEqual(0.4);
+    }
+  });
+
+  it("lands a visible kick (>= 0.5) on a single sniper hit", () => {
+    const cam = createCamera(ARENA_W, ARENA_H);
+    addHitTrauma(cam, WEAPONS.sniper.damage);
+    expect(cam.trauma).toBeGreaterThanOrEqual(0.5);
+    updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 1 / 60);
+    expect(Math.hypot(cam.shakeX, cam.shakeY)).toBeGreaterThan(2);
+  });
+
+  it("never stacks repeated chip hits above the sustained band", () => {
+    const cam = createCamera(ARENA_W, ARENA_H);
+    // No decay between hits: the worst case still pins at the cap.
+    for (let i = 0; i < 200; i += 1) {
+      addCappedTrauma(cam, traumaForDamage(WEAPONS.smg.damage));
+    }
+    expect(cam.trauma).toBeLessThanOrEqual(SUSTAINED_TRAUMA_CAP + 1e-9);
+    expect(cam.trauma).toBeLessThanOrEqual(0.4);
+  });
+
+  it("ignores non-positive kicks instead of clamping a live kick down", () => {
+    const cam = createCamera(ARENA_W, ARENA_H);
+    addHitTrauma(cam, WEAPONS.sniper.damage);
+    expect(cam.trauma).toBeCloseTo(0.5, 9);
+    addCappedTrauma(cam, 0);
+    addCappedTrauma(cam, NaN);
+    expect(cam.trauma).toBeCloseTo(0.5, 9);
+  });
+
+  it("produces zero camera offset under fire when shake is Off", () => {
+    expect(shakeScaleFor("off")).toBe(0);
+    const cam = createCamera(ARENA_W, ARENA_H);
+    cam.shakeScale = shakeScaleFor("off");
+    addTrauma(cam, 1);
+    for (let i = 0; i < 60; i += 1) {
+      updateCamera(cam, cam.x, cam.y, ARENA_W, ARENA_H, 1 / 60);
+      expect(Math.hypot(cam.shakeX, cam.shakeY)).toBe(0);
+    }
+  });
+
+  it("halves the offset on Reduced and keeps full shake by default", () => {
+    expect(shakeScaleFor("reduced")).toBe(0.5);
+    expect(shakeScaleFor("full")).toBe(1);
+    const fresh = createCamera(ARENA_W, ARENA_H);
+    expect(fresh.shakeScale).toBe(1);
+    const sample = (scale: number): number => {
+      const cam = createCamera(WIDE_W, WIDE_H);
+      cam.shakeScale = scale;
+      cam.trauma = 1;
+      cam.time = 1;
+      updateCamera(cam, cam.x, cam.y, WIDE_W, WIDE_H, 0);
+      return Math.hypot(cam.shakeX, cam.shakeY);
+    };
+    const full = sample(1);
+    expect(full).toBeGreaterThan(2);
+    expect(sample(0.5)).toBeCloseTo(full / 2, 9);
+    expect(sample(0)).toBe(0);
   });
 });
 

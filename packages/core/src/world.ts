@@ -1233,6 +1233,7 @@ export class World {
                 this.pendingDamage.push({
                   victim: -1,
                   victimId: -1,
+                  amount: stat.damage,
                   x: mx + (ex - mx) * propT,
                   y: my + (ey - my) * propT,
                   shooter: i,
@@ -1262,6 +1263,7 @@ export class World {
               this.pendingDamage.push({
                 victim: bestIdx,
                 victimId: target.id,
+                amount: damage,
                 x: mx + (ex - mx) * bestT,
                 y: hitY,
                 shooter: i,
@@ -1390,6 +1392,7 @@ export class World {
       this.pendingDamage.push({
         victim: j,
         victimId: victim.id,
+        amount: damage,
         x: cx,
         y: cy,
         shooter: ownerIdx,

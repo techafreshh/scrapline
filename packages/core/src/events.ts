@@ -38,13 +38,17 @@ export interface ShotDetail {
  * shooter identity for one damaged victim/prop-hit. Recorded inside
  * World.step's damage sites (no extra RNG draws, no damage/hash
  * impact); the renderer consumes these to spawn impact sparks and the
- * client fires the crosshair hitmarker from the shooter id.
+ * client fires the crosshair hitmarker from the shooter id. The
+ * amount carries the HP actually dealt (headshot-multiplied, splash
+ * falloff applied) so clients can scale hit feedback by magnitude.
  */
 export interface DamageDetail {
   /** Victim index in the player array (-1 for prop hits). */
   victim: number;
   /** Victim player id (-1 for prop hits). */
   victimId: number;
+  /** HP dealt by this hit (headshot/splash math already applied). */
+  amount: number;
   /** Hit-point x in world px (pellet endpoint or victim center). */
   x: number;
   /** Hit-point y in world px (pellet endpoint or victim center). */

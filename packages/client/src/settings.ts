@@ -312,6 +312,35 @@ export function saveShowNameTags(
 }
 
 /**
+ * Load the persisted shake level; missing, corrupt, or unreadable
+ * values fall back to DEFAULT_SHAKE (full).
+ */
+export function loadShake(
+  storage: SetupStorage | null | undefined,
+): ShakeIntensity {
+  const raw = safeGet(storage, SETTINGS_SHAKE_KEY);
+  if (raw === null) {
+    return DEFAULT_SHAKE;
+  }
+  return parseShake(raw);
+}
+
+/** Persist the shake level as "off"/"reduced"/"full"; errors swallowed. */
+export function saveShake(
+  storage: SetupStorage | null | undefined,
+  shake: ShakeIntensity,
+): void {
+  if (storage === null || storage === undefined) {
+    return;
+  }
+  try {
+    storage.setItem(SETTINGS_SHAKE_KEY, parseShake(shake));
+  } catch {
+    // Private-mode storage: the toggle still works, just not persisted.
+  }
+}
+
+/**
  * Load the persisted post-effect quality; missing, corrupt, or
  * unreadable values fall back to DEFAULT_QUALITY (high).
  */
@@ -343,6 +372,71 @@ export function saveQuality(
   }
 }
 
+/** localStorage key for the screen-shake comfort level. */
+export const SETTINGS_SHAKE_KEY = "scrapline.settings.shake";
+
+/** Screen-shake comfort level (issue #417). */
+export type ShakeIntensity = "off" | "reduced" | "full";
+
+/** First-visit (and corrupt-storage) default shake level. */
+export const DEFAULT_SHAKE: ShakeIntensity = "full";
+
+/** Shake amplitude multiplier per comfort level (off kills the offset). */
+export const SHAKE_SCALES: Record<ShakeIntensity, number> = {
+  off: 0,
+  reduced: 0.5,
+  full: 1,
+};
+
+/** Numeric shake multiplier for a comfort level; unknown reads full. */
+export function shakeScaleFor(intensity: unknown): number {
+  const level = parseShake(intensity);
+  return SHAKE_SCALES[level] ?? 1;
+}
+
+/**
+ * Tolerantly normalize an unknown value into a shake level: only
+ * "off" variants (any case, trimmed, plus "0"/"off"/"false"/"no")
+ * mean off and "reduced" variants ("reduced"/"low"/"half"/"medium")
+ * mean reduced; booleans/numbers follow the quality idiom
+ * (false/0 -> off, true/1 -> full); everything else (missing,
+ * corrupt, "full") means full.
+ */
+export function parseShake(value: unknown): ShakeIntensity {
+  if (typeof value === "boolean") {
+    return value ? "full" : "off";
+  }
+  if (typeof value === "number") {
+    if (value === 0) {
+      return "off";
+    }
+    return "full";
+  }
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase();
+    if (
+      text === "off" ||
+      text === "0" ||
+      text === "false" ||
+      text === "no" ||
+      text === "none"
+    ) {
+      return "off";
+    }
+    if (
+      text === "reduced" ||
+      text === "reduce" ||
+      text === "low" ||
+      text === "half" ||
+      text === "medium" ||
+      text === "med"
+    ) {
+      return "reduced";
+    }
+  }
+  return "full";
+}
+
 /** Live binder state returned by bindSettings. */
 export interface SettingsBinder {
   /** Current master volume (updated by the slider). */
@@ -353,6 +447,8 @@ export interface SettingsBinder {
   fullscreen: boolean;
   /** Current post-effect quality (updated by the toggle). */
   quality: Quality;
+  /** Current screen-shake comfort level (updated by the toggle). */
+  shake: ShakeIntensity;
   /** Current name-tag visibility (updated by the toggle). */
   showNameTags: boolean;
   /** Reveal the overlay, prefilling the slider and toggles from storage. */
@@ -363,6 +459,8 @@ export interface SettingsBinder {
   toggleFullscreen(): Promise<boolean>;
   /** Flip the persisted post-effect quality (shared button path). */
   toggleQuality(): Promise<Quality>;
+  /** Cycle the persisted shake level full -> reduced -> off (shared path). */
+  toggleShake(): Promise<ShakeIntensity>;
   /** Flip the persisted name-tag visibility (shared button path). */
   toggleShowNameTags(): Promise<boolean>;
 }
@@ -525,6 +623,27 @@ function renderQuality(doc: Document, quality: Quality): void {
   }
 }
 
+/** Shake button label per comfort level. */
+function shakeLabelFor(shake: ShakeIntensity): string {
+  const level = parseShake(shake);
+  if (level === "off") {
+    return "Shake: OFF";
+  }
+  if (level === "reduced") {
+    return "Shake: REDUCED";
+  }
+  return "Shake: FULL";
+}
+
+/** Render the shake button label; missing button is a no-op. */
+function renderShake(doc: Document, shake: ShakeIntensity): void {
+  const button = asButton(doc.getElementById("btn-shake"));
+  if (button !== null) {
+    renderToggleLabel(button, shakeLabelFor(shake));
+    renderToggleState(button, parseShake(shake) !== "off");
+  }
+}
+
 /** Render the name-tags button label; missing button is a no-op. */
 function renderNametags(doc: Document, on: boolean): void {
   const button = asButton(doc.getElementById("btn-nametags"));
@@ -598,6 +717,24 @@ export function toggleFullscreen(
 }
 
 /**
+ * Shared shake toggle: cycle the persisted level full -> reduced ->
+ * off -> full, re-render the button label from the new level
+ * immediately, and resolve it. Storage errors keep the in-memory
+ * flip (headless-safe).
+ */
+export function toggleShake(
+  doc: Document,
+  storage: SetupStorage | null | undefined,
+): Promise<ShakeIntensity> {
+  const current = loadShake(storage);
+  const next: ShakeIntensity =
+    current === "full" ? "reduced" : current === "reduced" ? "off" : "full";
+  saveShake(storage, next);
+  renderShake(doc, next);
+  return Promise.resolve(next);
+}
+
+/**
  * Shared quality toggle: flip the persisted level (low <-> high),
  * re-render the button label from the new level immediately, and
  * resolve it. Storage errors keep the in-memory flip (headless-safe).
@@ -641,6 +778,7 @@ export function bindSettings(
     music: loadMusicVolume(storage),
     fullscreen: loadFullscreen(storage),
     quality: loadQuality(storage),
+    shake: loadShake(storage),
     showNameTags: loadShowNameTags(storage),
     show(): void {
       binder.volume = loadVolume(storage);
@@ -651,6 +789,8 @@ export function bindSettings(
       renderFullscreen(doc, binder.fullscreen);
       binder.quality = loadQuality(storage);
       renderQuality(doc, binder.quality);
+      binder.shake = loadShake(storage);
+      renderShake(doc, binder.shake);
       binder.showNameTags = loadShowNameTags(storage);
       renderNametags(doc, binder.showNameTags);
       setDisplay(doc.getElementById("settings"), "");
@@ -669,6 +809,13 @@ export function bindSettings(
       const result = toggleQuality(doc, storage);
       return result.then((next) => {
         binder.quality = next;
+        return next;
+      });
+    },
+    toggleShake(): Promise<ShakeIntensity> {
+      const result = toggleShake(doc, storage);
+      return result.then((next) => {
+        binder.shake = next;
         return next;
       });
     },
@@ -710,6 +857,13 @@ export function bindSettings(
   if (qualityButton !== null) {
     qualityButton.addEventListener("click", () => {
       void binder.toggleQuality();
+    });
+  }
+
+  const shakeButton = asButton(doc.getElementById("btn-shake"));
+  if (shakeButton !== null) {
+    shakeButton.addEventListener("click", () => {
+      void binder.toggleShake();
     });
   }
 
@@ -759,6 +913,7 @@ export function bindSettings(
   renderMusic(doc, binder.music);
   renderFullscreen(doc, binder.fullscreen);
   renderQuality(doc, binder.quality);
+  renderShake(doc, binder.shake);
   renderNametags(doc, binder.showNameTags);
   return binder;
 }

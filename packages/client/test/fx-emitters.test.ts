@@ -34,7 +34,7 @@ function shotAt(x: number, y: number, shooter = 0): ShotDetail {
 }
 
 function damageAt(x: number, y: number): DamageDetail {
-  return { victim: -1, victimId: -1, x, y, shooter: 0, shooterId: 0 };
+  return { victim: -1, victimId: -1, amount: 17, x, y, shooter: 0, shooterId: 0 };
 }
 
 /** Rec.709-ish hue in degrees for a #rrggbb string (probe comparison). */

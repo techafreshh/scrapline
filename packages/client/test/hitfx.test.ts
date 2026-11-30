@@ -31,7 +31,7 @@ import {
 } from "../src/hud/hud";
 
 function damageAt(x: number, y: number): DamageDetail {
-  return { victim: 1, victimId: 1, x, y, shooter: 0, shooterId: 0 };
+  return { victim: 1, victimId: 1, amount: 20, x, y, shooter: 0, shooterId: 0 };
 }
 
 function killAt(x: number, y: number): KillDetail {

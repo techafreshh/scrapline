@@ -101,6 +101,9 @@ export function overlayScaleFor(
  * solves the same problem declaratively via element sizing
  * (applyLetterbox); the overlay mirrors it with a top-left-origin
  * transform scale so logical `left/top` writes land on the sprite.
+ * The box itself is stamped at the logical size (issue #419), so the
+ * post-transform bounding box equals the stage box instead of
+ * overshooting it (an inset-0 layout would scale to stage x scale).
  * Missing handles are no-ops.
  */
 export function applyOverlayScale(
@@ -116,7 +119,17 @@ export function applyOverlayScale(
   if (typeof style !== "object" || style === null) {
     return;
   }
-  const { sx, sy } = overlayScaleFor(size, logicalW, logicalH);
+  const lw =
+    typeof logicalW === "number" && Number.isFinite(logicalW) && logicalW > 0
+      ? logicalW
+      : BASE_W;
+  const lh =
+    typeof logicalH === "number" && Number.isFinite(logicalH) && logicalH > 0
+      ? logicalH
+      : BASE_H;
+  const { sx, sy } = overlayScaleFor(size, lw, lh);
+  (style as Record<string, unknown>)["width"] = `${lw}px`;
+  (style as Record<string, unknown>)["height"] = `${lh}px`;
   (style as Record<string, unknown>)["transform"] = `scale(${sx}, ${sy})`;
   (style as Record<string, unknown>)["transformOrigin"] = "0 0";
 }

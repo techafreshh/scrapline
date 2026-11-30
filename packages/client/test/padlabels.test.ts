@@ -735,3 +735,96 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
     expect(probe).toEqual([]);
   });
 });
+
+describe("updatePadlabels clutter pass (issue #419)", () => {
+  it("keeps at most 3 pickup icons on screen with 5 in-radius pads", () => {
+    const { handles, container, doc } = makeHarness();
+    const pads: PadlabelPickup[] = [
+      { id: 0, kind: "health", x: 0, y: 0, active: true },
+      { id: 1, kind: "health", x: 50, y: 0, active: true },
+      { id: 2, kind: "grenades", x: 100, y: 0, active: true },
+      { id: 3, kind: "weapon", weapon: "rocket", x: 150, y: 0, active: true },
+      { id: 4, kind: "weapon", weapon: "rifle", x: 200, y: 0, active: true },
+    ];
+    updatePadlabels(handles, focusedFrame(pads, 0, 0));
+    expect(container.children).toHaveLength(3);
+    // Fake label nodes carry no ownerDocument, so the first pass paints
+    // text only; wiring the document in lets the second pass sync icons
+    // exactly like the live DOM binder.
+    for (const label of container.children) {
+      Object.defineProperty(label, "ownerDocument", {
+        value: doc,
+        enumerable: true,
+      });
+    }
+    updatePadlabels(handles, focusedFrame(pads, 0, 0));
+    expect(container.children).toHaveLength(3);
+    let icons = 0;
+    for (const label of container.children) {
+      const labelIcons = label.children.filter(
+        (kid) =>
+          (kid.getAttribute("class") ?? "")
+            .split(" ")
+            .includes("padlabel-icon"),
+      );
+      // One icon well per label, never a stack.
+      expect(labelIcons.length).toBeLessThanOrEqual(1);
+      icons += labelIcons.length;
+    }
+    expect(icons).toBe(3);
+  });
+
+  it("hides over the cluster on stamped logical-size overlays", () => {
+    // Issue #419 sizing: the container carries the logical 640x360 box
+    // in layout with the scale on the transform, so the bounding rect
+    // already equals the stage box (1109x624 at left 100, top 50) and
+    // the guard must read the scale from rect over logical. The pad
+    // anchor at logical (433, 224) maps to viewport (850, 438) —
+    // inside the padded cluster — and hides, while (333, 174) maps to
+    // (677, 352), clear of the band, and stays visible.
+    const elements = new Map<string, FakeEl>();
+    const doc: FakeDoc = {
+      elements,
+      createElement: (): FakeEl => makeEl(doc),
+    };
+    const cluster = { left: 820, top: 400, right: 880, bottom: 470 };
+    (doc as unknown as Record<string, unknown>)["getElementById"] = (
+      id: string,
+    ): FakeEl | null => {
+      if (id !== "hud-status") {
+        return null;
+      }
+      const el = makeEl(doc);
+      (el as unknown as Record<string, unknown>)["getBoundingClientRect"] =
+        () => ({ ...cluster });
+      return el;
+    };
+    const container = makeEl(doc);
+    Object.defineProperty(container, "ownerDocument", {
+      value: doc,
+      enumerable: true,
+    });
+    (container as unknown as Record<string, unknown>)[
+      "getBoundingClientRect"
+    ] = () => ({ left: 100, top: 50, width: 1109, height: 624 });
+    Object.defineProperty(container, "offsetWidth", {
+      value: 640,
+      enumerable: true,
+    });
+    Object.defineProperty(container, "offsetHeight", {
+      value: 360,
+      enumerable: true,
+    });
+    const handles: PadlabelsHandles = {
+      container: container as unknown as HTMLElement,
+    };
+    updatePadlabels(handles, {
+      pickups: twoPads(),
+      camera: headOnCamera(),
+      canvasW: 640,
+      canvasH: 360,
+    });
+    expect(container.children).toHaveLength(1);
+    expect(container.children[0].getAttribute("data-pickup")).toBe("0");
+  });
+});

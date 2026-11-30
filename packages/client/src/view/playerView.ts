@@ -17,6 +17,8 @@ import {
   CHARACTER_W,
   LOCAL_CSS,
   PART_NAMES,
+  PLAYER_KEYLINE_CSS,
+  PLAYER_KEYLINE_HEX,
   VISOR_HEX,
   characterParts,
   teamCss,
@@ -551,6 +553,11 @@ export function publishGameProbes(
     spawnEase: anim?.spawnEase ?? 1,
     deathEase: anim?.deathEase ?? 1,
     spritePartCount: PART_NAMES.length,
+    // Dark keyline/rim (issue #421): the near-black plate behind
+    // every silhouette, so probes can read the contrast pair without
+    // guessing pixels.
+    keylineHex: PLAYER_KEYLINE_HEX,
+    keylineCss: PLAYER_KEYLINE_CSS,
     // Locker accent rides the menu/match soldier: the local probe
     // color follows the equipped palette (team cyan when unset) so
     // the in-match helmet assertion reads the locker pick.

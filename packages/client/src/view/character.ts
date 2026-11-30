@@ -42,6 +42,56 @@ export const VISOR_HEX = 0x0f172a;
 /** Dark visor paint as CSS. */
 export const VISOR_CSS = "#0f172a";
 
+/** Dark keyline/rim around every player silhouette (issue #421): a
+ * near-black navy that survives all three theme grades, so a cyan or
+ * orange torso never camouflages against a mid-tone platform. */
+export const PLAYER_KEYLINE_HEX = 0x0b1220;
+/** Dark keyline/rim as CSS (matches PLAYER_KEYLINE_HEX). */
+export const PLAYER_KEYLINE_CSS = "#0B1220";
+/** Keyline pad in local px (2px rim around the 26x58 box). */
+export const PLAYER_KEYLINE_PAD = 2;
+/** WCAG contrast floor the keyline holds against every platform base. */
+export const PLAYER_KEYLINE_MIN_CONTRAST = 3;
+
+/** Linearize one sRGB channel (0-255) for WCAG relative luminance. */
+function keylineChannel(c: number): number {
+  const v = c / 255;
+  return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * WCAG 2.x relative luminance for a Pixi hex (0-1). Pure.
+ */
+export function keylineLuminanceOfHex(hex: number): number {
+  const h = Number(hex);
+  if (!Number.isFinite(h)) {
+    return 0;
+  }
+  const r = keylineChannel((h >> 16) & 0xff);
+  const g = keylineChannel((h >> 8) & 0xff);
+  const b = keylineChannel(h & 0xff);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * WCAG 2.x contrast ratio between two Pixi hexes in [1, 21]. Pure.
+ */
+export function keylineContrastOfHex(a: number, b: number): number {
+  const la = keylineLuminanceOfHex(a);
+  const lb = keylineLuminanceOfHex(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * WCAG contrast between the dark keyline and one platform base hex.
+ * True when the rim separates at a glance (>= 3:1). Pure.
+ */
+export function keylinePassesAgainst(platformHex: number): boolean {
+  return keylineContrastOfHex(PLAYER_KEYLINE_HEX, platformHex) >= PLAYER_KEYLINE_MIN_CONTRAST;
+}
+
 /** Local player family: cyan. */
 export const LOCAL_HEX = 0x00e5ff;
 /** Local player family as CSS (uppercase; probes compare case-insensitively). */

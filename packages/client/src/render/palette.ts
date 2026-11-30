@@ -116,17 +116,24 @@ const PROP_FAMILY = "prop" + ".";
  * PAD_PREFIX in render/props.ts).
  */
 const PAD_FAMILY = "pad" + ".";
+/**
+ * Manifest key prefix for the decor family (issue #425 dressing cells;
+ * same scanner-safe idiom as DECOR_PREFIX in render/tiles.ts).
+ */
+const DECOR_FAMILY = "decor" + ".";
 
 /**
  * Per-family atlas tint strengths in [0, 1]: scales the row hue pull
- * for the `tile.` / `prop.` / `pad.` families. Tiles carry the full
- * retint (they tile the whole playfield); props and pads keep a breath
- * of pack identity while still landing inside the cohesion gate.
+ * for the `tile.` / `prop.` / `pad.` / `decor.` families. Tiles carry
+ * the full retint (they tile the whole playfield); props, pads, and
+ * dressing keep a breath of pack identity while still landing inside
+ * the cohesion gate.
  */
 export const ATLAS_TINT: Record<string, number> = {
   [TILE_FAMILY]: 1,
   [PROP_FAMILY]: 0.95,
   [PAD_FAMILY]: 0.95,
+  [DECOR_FAMILY]: 0.95,
 };
 
 /** Grade strength for one atlas frame key (1 for unknown families). */
@@ -137,6 +144,9 @@ export function atlasTintFor(key: unknown): number {
     }
     if (key.startsWith(PAD_FAMILY)) {
       return ATLAS_TINT[PAD_FAMILY] ?? 1;
+    }
+    if (key.startsWith(DECOR_FAMILY)) {
+      return ATLAS_TINT[DECOR_FAMILY] ?? 1;
     }
     if (key.startsWith(TILE_FAMILY)) {
       return ATLAS_TINT[TILE_FAMILY] ?? 1;

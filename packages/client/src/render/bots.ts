@@ -268,3 +268,35 @@ export function botSpriteKey(
   }
   return botRunKey(set, pose.legPhase ?? 0);
 }
+
+/**
+ * Per-set equipment style (issue #425): each silhouette set carries its
+ * own helmet/pack read so bots stay distinguishable from the local
+ * soldier by sprite as well as colour. The style key rides the set
+ * family (`equip.<set>`), never the soldier family, so bot variety
+ * probes cannot collapse onto the local kit.
+ */
+export const BOT_EQUIPMENT_STYLES: Record<BotSet, string> = {
+  adventurer: "equip.adventurer",
+  zombie: "equip.zombie",
+  female: "equip.female",
+  player: "equip.player",
+};
+
+/** Local-soldier equipment style (the locker-kit read bots never use). */
+export const LOCAL_EQUIPMENT_STYLE = "equip.soldier";
+
+/**
+ * Equipment style for a match player index. Index 0 (the local
+ * soldier) reads the local kit; bot indexes map slot (index - 1) onto
+ * the roster order, so consecutive bots keep distinct helmet/pack reads
+ * exactly like their silhouette sets. Pure.
+ */
+export function botEquipmentVariant(playerIndex: unknown): string {
+  const i = Number(playerIndex);
+  if (!Number.isFinite(i) || Math.floor(i) <= 0) {
+    return LOCAL_EQUIPMENT_STYLE;
+  }
+  const set = botSetForPlayer(Math.floor(i));
+  return BOT_EQUIPMENT_STYLES[set] ?? LOCAL_EQUIPMENT_STYLE;
+}

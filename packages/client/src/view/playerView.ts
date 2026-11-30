@@ -131,6 +131,9 @@ export interface ProbePlayer {
   /** Live pack-sprite texture for this player (additive probe field,
    *  issue #281: `soldier.*` locally, `<set>.*` per bot). */
   texture?: string;
+  /** Live equipment style for this player (additive probe field,
+   *  issue #425: `equip.soldier` locally, `equip.<set>` per bot). */
+  equipment?: string;
 }
 
 /** Write an expando field without fighting the Pixi v8 typings. */
@@ -471,6 +474,8 @@ export function publishGameProbes(
     deathEase?: number;
     /** Live pack-sprite texture (`soldier.*` / `<set>.*`, issue #281). */
     texture?: string;
+    /** Live equipment style (`equip.soldier` / `equip.<set>`, issue #425). */
+    equipment?: string;
   }[],
 ): void {
   if (typeof window === "undefined") {
@@ -534,6 +539,9 @@ export function publishGameProbes(
         : {}),
       ...(typeof extras?.[k]?.texture === "string"
         ? { texture: extras[k]?.texture as string }
+        : {}),
+      ...(typeof extras?.[k]?.equipment === "string"
+        ? { equipment: extras[k]?.equipment as string }
         : {}),
     };
   });

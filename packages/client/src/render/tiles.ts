@@ -150,3 +150,107 @@ export function tileFrameAt(
     return tileSpriteKey("solid", "kilima");
   }
 }
+
+/** Vendor pack backing every dressing cell (Kenney CC0, same sheets as tiles). */
+export const DECOR_PACK = TILE_PACK;
+/** Vendor expansion backing the industrial dressing cells (Kenney CC0). */
+export const DECOR_PACK_EXPANSION = TILE_PACK_EXPANSION;
+
+/** Manifest key prefix for the decor family (built without a quoted
+ * dotted literal so the atlas reference scanner only sees full keys,
+ * mirroring the TILE_PREFIX idiom above). */
+export const DECOR_PREFIX = "decor" + ".";
+
+/** Atlas family subdirectory holding the staged dressing PNGs. */
+export const DECOR_ATLAS_DIR = "decor";
+
+/**
+ * Dressing sprite cells (issue #425): nine 18px crops from the same two
+ * tileset sheets the tile entries draw on, every cell byte-distinct
+ * from the twelve tile cells so no dressing cell aliases a terrain read.
+ */
+export const DECOR_SPRITE_KEYS = {
+  foliage: "decor.foliage",
+  vines: "decor.vines",
+  weeds: "decor.weeds",
+  rock: "decor.rock",
+  crate: "decor.crate",
+  pipe: "decor.pipe",
+  gantry: "decor.gantry",
+  rail: "decor.rail",
+  vent: "decor.vent",
+} as const;
+
+/** One dressing cell key. */
+export type DecorSpriteKey = (typeof DECOR_SPRITE_KEYS)[keyof typeof DECOR_SPRITE_KEYS];
+
+/** Staged atlas file per dressing cell (mirrors the build allowlist). */
+export const DECOR_SPRITE_FILES: Record<string, string> = {
+  "decor.foliage": "decor/decor-foliage.png",
+  "decor.vines": "decor/decor-vines.png",
+  "decor.weeds": "decor/decor-weeds.png",
+  "decor.rock": "decor/decor-rock.png",
+  "decor.crate": "decor/decor-crate.png",
+  "decor.pipe": "decor/decor-pipe.png",
+  "decor.gantry": "decor/decor-gantry.png",
+  "decor.rail": "decor/decor-rail.png",
+  "decor.vent": "decor/decor-vent.png",
+};
+
+/**
+ * Shipped decoration kind onto its dressing cell. Foliage-like kinds
+ * read the green cells, masonry reads rock/crate, and every industrial
+ * kind reads the pipe/gantry/rail/vent run, so all fifteen painted kinds
+ * resolve to authored art. Pure.
+ */
+const DECOR_KIND_TO_CELL: Record<string, DecorSpriteKey> = {
+  foliage: "decor.foliage",
+  vines: "decor.vines",
+  "grass-tuft": "decor.weeds",
+  rock: "decor.rock",
+  sandbags: "decor.crate",
+  watchtower: "decor.gantry",
+  "antenna-mast": "decor.rail",
+  antenna: "decor.rail",
+  pipes: "decor.pipe",
+  valve: "decor.pipe",
+  vats: "decor.vent",
+  "catwalk-rails": "decor.gantry",
+  "ice-sheen": "decor.vent",
+  "antenna-dishes": "decor.vent",
+  "window-lights": "decor.rail",
+};
+
+/** File for one dressing cell key (null when unknown). Pure. */
+export function decorSpriteFile(key: string): string | null {
+  return DECOR_SPRITE_FILES[key] ?? null;
+}
+
+/**
+ * True for a static (never squash-animated) tile kind: solids,
+ * backwalls, and one-way planks bake once per (theme, arena) while
+ * bounce pads stay live pooled sprites. Unknown kinds read static so a
+ * bad kind can never opt a cell out of the bake. Pure.
+ */
+export function isStaticTileKind(kind: unknown): boolean {
+  return kind !== "bounce";
+}
+
+/**
+ * Logical dressing sprite key for one decoration kind. Unknown kinds
+ * read the foliage cell and blank readings fall back the same way, so
+ * bad data still paints authored art. Pure.
+ */
+export function decorSpriteKey(kind: unknown): string {
+  try {
+    if (typeof kind === "string") {
+      const cell = DECOR_KIND_TO_CELL[kind.trim().toLowerCase()];
+      if (cell !== undefined) {
+        return cell;
+      }
+    }
+  } catch {
+    // Fall through to the foliage fallback.
+  }
+  return DECOR_SPRITE_KEYS.foliage;
+}

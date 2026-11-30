@@ -71,7 +71,7 @@ import {
 import { loadQuality, parseQuality } from "../settings";
 import type { SetupStorage } from "../setup";
 import { fpsAvg as loadingFpsAvg, loadProgress as loadingProgress, recordFpsSample } from "../loading";
-import { FX_EMITTER_CAPS } from "../fx/particles-config";
+import { FX_EMITTER_CAPS, fxManifestFrame } from "../fx/particles-config";
 import type { FxEmitters } from "../fx/emitters";
 import {
   ambientBirdCount,
@@ -104,6 +104,7 @@ import {
   denoisedBackwallCss,
   denoisedBackwallHex,
   resolveTileTheme,
+  tileKindAt,
   type ExposedEdges,
   type TileCell,
   type TileLayers,
@@ -173,6 +174,8 @@ import {
 } from "../view/character";
 import type { WeaponId } from "../../../core/src/weapons";
 import {
+  equipmentPartsForCard,
+  equipmentPartsSquashed,
   isFallingPose,
   selectSoldierFrame,
   soldierAccentFor,
@@ -195,6 +198,7 @@ import {
 } from "../render/soldier";
 import {
   BOT_SETS,
+  botEquipmentVariant,
   botSpriteFile,
   botSpriteKey,
 } from "../render/bots";
@@ -203,6 +207,9 @@ import {
   weaponSpriteKey,
 } from "../render/weapons";
 import {
+  decorSpriteFile,
+  decorSpriteKey,
+  isStaticTileKind,
   tileFrameAt,
   tileSpriteFile,
   tileSpriteKey,
@@ -1154,6 +1161,366 @@ function paintFlameSprite(
 }
 
 /**
+ * Staged atlas file per combat-fx texture key (mirrors the allowlist:
+ * muzzle/spark/flame/trail runs plus the flare/light flash pair, issue
+ * #425). Hurt bursts reuse the fire run. Pure data (no DOM).
+ */
+export const COMBAT_FX_SPRITE_FILES: Record<string, string> = {
+  "fx.muzzle.0": "particles/muzzle_01.png",
+  "fx.muzzle.1": "particles/muzzle_02.png",
+  "fx.muzzle.2": "particles/muzzle_03.png",
+  "fx.spark.0": "particles/spark_01.png",
+  "fx.spark.1": "particles/spark_02.png",
+  "fx.flash.0": "particles/flare_01.png",
+  "fx.flash.1": "particles/light_01.png",
+  "fx.fire.0": "particles/fire_01.png",
+  "fx.fire.1": "particles/fire_02.png",
+  "fx.trail.0": "particles/trace_01.png",
+  "fx.trail.1": "particles/trace_02.png",
+};
+
+/** File for one combat-fx texture key (null when unknown). Pure. */
+export function combatFxSpriteFile(key: string): string | null {
+  return COMBAT_FX_SPRITE_FILES[key] ?? null;
+}
+
+/**
+ * Combat-fx overlay key for a live transient (issue #425): muzzle
+ * flashes cycle the muzzle run, impact sparks the spark run, explosion
+ * flashes read flare (explode) or light (shot/bounce), bursts read the
+ * fire run, and tracers read the trail head. Falls back to the smoke
+ * head so bad data still paints pack art. Pure: no DOM, no clock reads.
+ */
+export function combatFxOverlayKey(
+  family: unknown,
+  salt: unknown,
+  flashKind?: unknown,
+): string {
+  try {
+    const name = typeof family === "string" ? family.trim().toLowerCase() : "";
+    const n = Number(salt);
+    const at = Number.isFinite(n) ? Math.abs(Math.floor(n)) : 0;
+    if (name === "flash") {
+      return flashKind === "explode" ? "fx.flash.0" : "fx.flash.1";
+    }
+    if (
+      name === "muzzle" ||
+      name === "spark" ||
+      name === "fire" ||
+      name === "trail" ||
+      name === "flame"
+    ) {
+      return fxManifestFrame(name, at);
+    }
+  } catch {
+    // Fall through to the smoke fallback.
+  }
+  return "fx.smoke.0";
+}
+
+/** Resolve the co-located atlas PNG URL for a combat-fx texture key. */
+function combatFxAtlasUrl(key: string): string | null {
+  try {
+    const file = combatFxSpriteFile(key);
+    if (file === null) {
+      return null;
+    }
+    const rel = `assets/atlas/${file}`;
+    if (typeof document !== "undefined" && typeof document.baseURI === "string") {
+      try {
+        return new URL(rel, document.baseURI).toString();
+      } catch {
+        return rel;
+      }
+    }
+    return rel;
+  } catch {
+    return null;
+  }
+}
+
+const combatFxImageCache = new Map<string, unknown>();
+
+/** Live Image element for a combat-fx texture key (null until loaded). */
+function combatFxImageFor(key: string): unknown {
+  try {
+    if (combatFxImageCache.has(key)) {
+      return combatFxImageCache.get(key) ?? null;
+    }
+    if (typeof document === "undefined" || typeof Image === "undefined") {
+      return null;
+    }
+    const url = combatFxAtlasUrl(key);
+    if (url === null) {
+      return null;
+    }
+    const img = new Image();
+    (img as { decoding?: string }).decoding = "async";
+    try {
+      (img as { src: string }).src = url;
+    } catch {
+      return null;
+    }
+    combatFxImageCache.set(key, img);
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Paint one combat-fx pack sprite centered on a world point (issue
+ * #425): the staged `particle-pack` card over the vector flash dot at
+ * firing/impact/explosion events. A cache miss or an undecoded image
+ * is a silent no-op (the vector dot stays). Never throws.
+ */
+function paintCombatFxSprite(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  cx: number,
+  cy: number,
+  size: number,
+): void {
+  try {
+    if (!(size > 0) || !Number.isFinite(cx) || !Number.isFinite(cy)) {
+      return;
+    }
+    const img = combatFxImageFor(key) as
+      | {
+        complete?: boolean;
+        naturalWidth?: number;
+        naturalHeight?: number;
+        width?: number;
+        height?: number;
+      }
+      | null;
+    if (img === null || img === undefined) {
+      return;
+    }
+    const w0 = img.naturalWidth ?? img.width ?? 0;
+    const h0 = img.naturalHeight ?? img.height ?? 0;
+    const ready =
+      (img.complete === true && w0 > 0 && h0 > 0) ||
+      ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
+    if (!ready || !Number.isFinite(w0) || !Number.isFinite(h0) || w0 <= 0 || h0 <= 0) {
+      return;
+    }
+    const draw = (
+      ctx as unknown as {
+        drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
+      }
+    ).drawImage;
+    if (typeof draw !== "function") {
+      return;
+    }
+    draw.call(ctx, img, cx - size / 2, cy - size / 2, size, size);
+  } catch {
+    // Undecoded or hostile shims: the vector dot stays.
+  }
+}
+
+/**
+ * Paint one combat-fx pack sprite stretched along a tracer segment
+ * (issue #425): the staged trail card rotated onto the shot line so
+ * hitscan reads as pack art instead of a bare vector stroke. A cache
+ * miss or an undecoded image is a silent no-op. Never throws.
+ */
+function paintTracerSprite(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number,
+): void {
+  try {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (!(len > 0.5) || !(width > 0)) {
+      return;
+    }
+    const img = combatFxImageFor(key) as
+      | {
+        complete?: boolean;
+        naturalWidth?: number;
+        naturalHeight?: number;
+        width?: number;
+        height?: number;
+      }
+      | null;
+    if (img === null || img === undefined) {
+      return;
+    }
+    const w0 = img.naturalWidth ?? img.width ?? 0;
+    const h0 = img.naturalHeight ?? img.height ?? 0;
+    const ready =
+      (img.complete === true && w0 > 0 && h0 > 0) ||
+      ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
+    if (!ready) {
+      return;
+    }
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(Math.atan2(dy, dx));
+    const draw = (
+      ctx as unknown as {
+        drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
+      }
+    ).drawImage;
+    if (typeof draw === "function") {
+      draw.call(ctx, img, 0, -width / 2, len, width);
+    }
+    ctx.restore();
+  } catch {
+    try {
+      ctx.restore();
+    } catch {
+      // Hostile shim: the vector tracer stays.
+    }
+  }
+}
+
+/**
+ * Dressing sprite cache (canvas2d backend): staged `decor/` pack PNGs
+ * keyed by manifest key. Same guarded-async-Image idiom as propImageFor:
+ * node unit tests (no document/Image) resolve null and keep the vector
+ * dressing; failures never throw. Pure paint contract lives in
+ * render/tiles.ts (decorSpriteKey); this module only loads and draws.
+ */
+const decorImageCache = new Map<string, unknown>();
+const decorImageFailed = new Set<string>();
+const decorTintCache = new Map<string, unknown>();
+
+/** Resolve the co-located atlas PNG URL for a dressing texture key. */
+function decorAtlasUrl(key: string): string | null {
+  try {
+    const file = decorSpriteFile(key);
+    if (file === null) {
+      return null;
+    }
+    const rel = `assets/atlas/${file}`;
+    if (typeof document !== "undefined" && typeof document.baseURI === "string") {
+      try {
+        return new URL(rel, document.baseURI).toString();
+      } catch {
+        return rel;
+      }
+    }
+    return rel;
+  } catch {
+    return null;
+  }
+}
+
+/** Live Image element for a dressing texture key (null until loaded). */
+function decorImageFor(key: string): unknown {
+  try {
+    if (decorImageCache.has(key)) {
+      return decorImageCache.get(key) ?? null;
+    }
+    if (decorImageFailed.has(key)) {
+      return null;
+    }
+    if (typeof document === "undefined" || typeof Image === "undefined") {
+      return null;
+    }
+    const url = decorAtlasUrl(key);
+    if (url === null) {
+      return null;
+    }
+    const img = new Image();
+    (img as { decoding?: string }).decoding = "async";
+    try {
+      (img as { src: string }).src = url;
+    } catch {
+      decorImageFailed.add(key);
+      return null;
+    }
+    decorImageCache.set(key, img);
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+/** Graded canvas for one dressing key under one theme (null when unavailable). */
+function tintedDecorFor(key: string, theme: unknown): unknown {
+  return tintedSpriteFor(decorTintCache, decorImageFor, key, theme, atlasTintFor(key));
+}
+
+/**
+ * Paint one dressing pack sprite over its vector quad (issue #425): the
+ * staged `decor/` cell stretched over the decoration rect, graded for
+ * the active theme when a graded canvas is ready (raw image while it
+ * decodes). A cache miss or an undecoded image is a silent no-op (the
+ * vector quad stays). Never throws.
+ */
+function paintDecorSprite(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  theme?: unknown,
+): void {
+  try {
+    if (!(w > 0 && h > 0)) {
+      return;
+    }
+    try {
+      const graded = tintedDecorFor(key, theme);
+      if (graded !== null && graded !== undefined) {
+        const gradedDraw = (
+          ctx as unknown as {
+            drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
+          }
+        ).drawImage;
+        if (typeof gradedDraw === "function") {
+          gradedDraw.call(ctx, graded, x, y, w, h);
+          return;
+        }
+      }
+    } catch {
+      // Graded miss: fall through to the raw image.
+    }
+    const img = decorImageFor(key) as
+      | {
+        complete?: boolean;
+        naturalWidth?: number;
+        naturalHeight?: number;
+        width?: number;
+        height?: number;
+      }
+      | null;
+    if (img === null || img === undefined) {
+      return;
+    }
+    const w0 = img.naturalWidth ?? img.width ?? 0;
+    const h0 = img.naturalHeight ?? img.height ?? 0;
+    const ready =
+      (img.complete === true && w0 > 0 && h0 > 0) ||
+      ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
+    if (!ready || !Number.isFinite(w0) || !Number.isFinite(h0) || w0 <= 0 || h0 <= 0) {
+      return;
+    }
+    const draw = (
+      ctx as unknown as {
+        drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
+      }
+    ).drawImage;
+    if (typeof draw !== "function") {
+      return;
+    }
+    draw.call(ctx, img, x, y, w, h);
+  } catch {
+    // Undecoded or hostile shims: the vector quad stays.
+  }
+}
+
+/**
  * Tinted canvas for a soldier texture + roster index. Re-colors every
  * non-outline pixel toward the roster hue (local cyan 170-200, enemies
  * warm 0-50) while dark outlines pass through, so torso samplers read
@@ -1235,6 +1602,32 @@ function tintedSoldierFor(
       ctx.drawImage?.(img, 0, 0, w, h);
     } catch {
       return null;
+    }
+    // Equipped-kit bake (issue #425): the helmet cap plus the jetpack
+    // body land on the card in card px (same scale the card draws with)
+    // before the tint/white passes, so the kit reads on both backends
+    // through the one upload in syncPlayerSpriteTextures. Hurt flashes
+    // whiten the kit with the body; the roster tint pulls it toward the
+    // family hue like the torso. Best-effort: a shorn context keeps the
+    // untinted card and the vector equipment rects still cover the frame.
+    try {
+      const kit = equipmentPartsForCard(key.includes("crouch") ? "crouch" : "idle", playerIndex);
+      const fill = ctx as unknown as {
+        fillStyle?: string;
+        fillRect?: (x: number, y: number, w: number, h: number) => void;
+      };
+      if (typeof fill.fillRect === "function") {
+        for (const part of kit) {
+          try {
+            fill.fillStyle = part.colorCss;
+            fill.fillRect(part.cardX, part.cardY, part.cardW, part.cardH);
+          } catch {
+            // One bad rect never blocks the rest of the kit.
+          }
+        }
+      }
+    } catch {
+      // Kit bake best-effort only: the card still resolves.
     }
     if (hurtFlash) {
       // White flash: every opaque pixel goes white (outlines included)
@@ -1512,6 +1905,27 @@ function publishSoldierSpriteProbes(
       return [];
     }
   };
+  // Live dressing frame for one decoration kind (issue #425): the
+  // `decor.*` sprite cell the overlay paints over the vector quad, so
+  // the dressing read is probe-visible on both backends without
+  // guessing paint internals.
+  const decorFrameAt = (kind: unknown): string => {
+    try {
+      return decorSpriteKey(kind);
+    } catch {
+      return decorSpriteKey("foliage");
+    }
+  };
+  // Live equipment style for one player index (issue #425): the local
+  // kit vs the per-set bot reads, so bot/local distinguishability is
+  // probe-visible by sprite family as well as colour.
+  const equipmentFor = (index: unknown): string => {
+    try {
+      return botEquipmentVariant(index);
+    } catch {
+      return "equip.soldier";
+    }
+  };
   // Live pad glow pulse alpha (issue #267): sine pulse over 800ms so
   // samples 400ms apart (half a period) always differ. Read per call
   // off the draw clock when available, else wall clock.
@@ -1568,6 +1982,10 @@ function publishSoldierSpriteProbes(
           padGlowAlpha,
           padGlow: padGlowAlpha,
           glowAlpha: padGlowAlpha,
+          decorFrameAt,
+          decorFrame: decorFrameAt,
+          equipmentFor,
+          equipment: equipmentFor,
           // Atlas-family loader progress + fps guardrail (issue #271):
           // re-seeded when the pre-draw mirror never ran.
           loadProgress: loadingProgress,
@@ -1586,6 +2004,10 @@ function publishSoldierSpriteProbes(
         existing["padGlowAlpha"] = padGlowAlpha;
         existing["padGlow"] = padGlowAlpha;
         existing["glowAlpha"] = padGlowAlpha;
+        existing["decorFrameAt"] = decorFrameAt;
+        existing["decorFrame"] = decorFrameAt;
+        existing["equipmentFor"] = equipmentFor;
+        existing["equipment"] = equipmentFor;
       }
       // Aim-alignment + texture mirrors on the established surfaces.
       const first = frame.players[0];
@@ -1879,14 +2301,25 @@ function paintTilesPixi(
   layers: LayerCounts,
   theme: TileTheme,
   padSquash: number = 1,
+  skipStatic = false,
+  skipBounce = false,
 ): void {
+  // Baked-layer fast path (issue #425): the static sprite already
+  // carries the backwalls/solids/oneways, so the immediate pass skips
+  // those quads and only the live bounce pads paint here (unless the
+  // pooled sprites cover them too). Vectors stay the miss fallback.
+  if (skipStatic && skipBounce) {
+    return;
+  }
   // Backwall quads behind the playfield, de-noised (issue #421): the
   // palette 60% quad dims once more to ~45% so the busy vendor pattern
   // and the play layer separate at a glance. The palette entries stay
   // at 60% for the theme tests; only the painted quad dims.
-  for (const cell of layers.backwalls) {
-    graphics.rect(px(cell.tx * TILE_SIZE), py(cell.ty * TILE_SIZE), tileSize + 1, tileSize + 1);
-    graphics.fill(denoisedBackwallHex(theme.backwallHex));
+  if (!skipStatic) {
+    for (const cell of layers.backwalls) {
+      graphics.rect(px(cell.tx * TILE_SIZE), py(cell.ty * TILE_SIZE), tileSize + 1, tileSize + 1);
+      graphics.fill(denoisedBackwallHex(theme.backwallHex));
+    }
   }
   // Solid tiles: full-bleed base first so shared joins overpaint the
   // seam, then edge/depth/highlight only on exposed sides (internal
@@ -1894,6 +2327,7 @@ function paintTilesPixi(
   const highlightH = HIGHLIGHT_PX * scale;
   const edgeW = Math.max(1, 1 * scale);
   const depthH = Math.max(1, 4 * scale);
+  if (!skipStatic) {
   for (const cell of layers.solids) {
     const x = px(cell.tx * TILE_SIZE);
     const y = py(cell.ty * TILE_SIZE);
@@ -1933,11 +2367,13 @@ function paintTilesPixi(
       }
     }
   }
+  }
   // One-way planks: hazard-striped 8px strips at the tile top — the
   // theme hazard base with alternating dark vertical bands, so every
   // plank pixel samples from the hazard pair (kilima: #FFD21F/#111111).
   const plankH = ONEWAY_PLANK_H * scale;
   const plankBands = 8;
+  if (!skipStatic) {
   for (const cell of layers.oneWays) {
     const x = px(cell.tx * TILE_SIZE);
     const y = py(cell.ty * TILE_SIZE);
@@ -1953,6 +2389,7 @@ function paintTilesPixi(
     graphics.rect(x, y + plankH - edgeW, tileSize + 1, edgeW);
     graphics.fill(theme.hazardStripeHex);
   }
+  }
   // Bounce pads: hazard 8px chevrons anchored at the tile bottom —
   // the theme hazard base with dark chevron stripes in the exact
   // stripe hex (kilima: #FFD21F base, #111111 chevrons). padSquash
@@ -1961,6 +2398,7 @@ function paintTilesPixi(
   const squash = Number.isFinite(padSquash) && padSquash > 0 ? padSquash : 1;
   const padH = BOUNCE_PAD_H * scale * squash;
   const stripeW = Math.max(1, 1.5 * scale);
+  if (!skipBounce) {
   for (const cell of layers.bounces) {
     const x = px(cell.tx * TILE_SIZE);
     const y = py(cell.ty * TILE_SIZE);
@@ -1974,6 +2412,7 @@ function paintTilesPixi(
       graphics.lineTo(x + tileSize - 1, cy);
       graphics.stroke({ width: stripeW, color: theme.hazardStripeHex });
     }
+  }
   }
 }
 
@@ -2238,6 +2677,8 @@ function paintFramePixi(
   hurtPulse: number = 0,
   ambient: AmbientBed | null = null,
   spriteAnims: readonly AnimPose[] = [],
+  tilesBaked = false,
+  bounceLive = false,
 ): void {
   // Pack-sprite parity (issue #281): player bodies live in the per-index
   // Pixi container nodes, but the immediate pass still resolves the same
@@ -2280,8 +2721,14 @@ function paintFramePixi(
   graphics.rect(arena.x, arena.y, frame.arena.width * cam.scale, frame.arena.height * cam.scale);
   graphics.fill(0x0b1020);
   paintBackdropPixi(graphics, cam.x, cam.y, canvasWidth, canvasHeight, activeTheme.name);
-  paintDecorPixi(graphics, px, py, cam.scale, decors);
-  paintTilesPixi(graphics, px, py, tileSize, cam.scale, layers, activeTheme, padSquash);
+  // Baked static layer (issue #425): the arena sprite already carries
+  // the themed tiles plus dressing, so the immediate pass skips those
+  // vector quads (the pooled bounce sprites likewise cover the pads).
+  // Any miss falls back to vectors, exactly like the soldier-card swap.
+  if (!tilesBaked) {
+    paintDecorPixi(graphics, px, py, cam.scale, decors);
+  }
+  paintTilesPixi(graphics, px, py, tileSize, cam.scale, layers, activeTheme, padSquash, tilesBaked, bounceLive);
   paintLightsPixi(graphics, px, py, cam.scale, lights, nowMs);
   // Ambient particle bed: per-theme background life behind gameplay
   // (below entities, above tiles) so scenery reads alive without
@@ -2615,6 +3062,20 @@ function drawCharacter2D(
     }
   }
   ctx.restore();
+  // Equipped-kit vectors (issue #425): the helmet cap plus the jetpack
+  // body ride the squashed vector body in local px, so the kit reads
+  // even before the sprite card decodes (and on shorn harnesses where
+  // it never does). Same geometry/colors the card bake carries, so the
+  // vector/sprite swap never pops the silhouette.
+  try {
+    const kit = equipmentPartsSquashed(frame, p.index);
+    for (const part of kit) {
+      ctx.fillStyle = part.colorCss;
+      ctx.fillRect(part.x, part.y, Math.max(minPx, part.w), Math.max(minPx, part.h));
+    }
+  } catch {
+    // Kit vectors best-effort only: the body already painted.
+  }
   ctx.restore();
 }
 
@@ -2764,6 +3225,463 @@ function pixiTextureForCard(pixiMod: unknown, cacheKey: string, card: unknown): 
     return texture;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Probe-safe signature of a decoration list for the static-layer bake
+ * (issue #425): kinds plus integer boxes joined in order, so any
+ * scatter/statics change re-bakes exactly once instead of every frame.
+ * Pure: no DOM, no clock reads.
+ */
+export function decorSignature(decors: readonly Decoration[] | null | undefined): string {
+  try {
+    if (!Array.isArray(decors)) {
+      return "0";
+    }
+    const parts: string[] = [String(decors.length)];
+    for (const decor of decors) {
+      if (decor === null || decor === undefined) {
+        continue;
+      }
+      parts.push(
+        `${String(decor.kind)}:${Math.floor(Number(decor.x))}:${Math.floor(Number(decor.y))}:${Math.floor(Number(decor.w))}x${Math.floor(Number(decor.h))}`,
+      );
+    }
+    return parts.join("|");
+  } catch {
+    return "0";
+  }
+}
+
+/**
+ * Probe-safe signature of the static tile grid for the static-layer
+ * bake (issue #425): one char per cell (S solid, = oneway, # backwall,
+ * . everything animated or empty) over the full arena grid, so theme
+ * and map switches re-bake while camera pans never do. Bounce cells
+ * read as animated (never baked). Pure.
+ */
+export function staticTileSignature(
+  map: unknown,
+  widthTiles: unknown,
+  heightTiles: unknown,
+): string {
+  try {
+    const w = Math.floor(Number(widthTiles));
+    const h = Math.floor(Number(heightTiles));
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 256 || h > 256) {
+      return "empty";
+    }
+    const cells: string[] = [];
+    for (let ty = 0; ty < h; ty += 1) {
+      for (let tx = 0; tx < w; tx += 1) {
+        let kind: unknown = "empty";
+        try {
+          kind = tileKindAt(map as never, tx, ty);
+        } catch {
+          kind = "empty";
+        }
+        if (!isStaticTileKind(kind)) {
+          cells.push(".");
+        } else if (kind === "oneway") {
+          cells.push("=");
+        } else if (kind === "backwall") {
+          cells.push("#");
+        } else if (kind === "solid") {
+          cells.push("S");
+        } else {
+          cells.push(".");
+        }
+      }
+    }
+    return `${w}x${h}:${cells.join("")}`;
+  } catch {
+    return "empty";
+  }
+}
+
+/**
+ * Cache key for the baked static tile layer (issue #425): theme plus
+ * arena size plus the static-tile and decor signatures. Camera pans
+ * never change the key (full-grid signatures), so the bake uploads
+ * once per theme/arena/seed instead of every frame. Pure.
+ */
+export function staticLayerCacheKey(
+  themeName: unknown,
+  arenaW: unknown,
+  arenaH: unknown,
+  tileSig: unknown,
+  decorSig: unknown,
+): string {
+  const theme = typeof themeName === "string" ? themeName.trim().toLowerCase() : "kilima";
+  const w = Math.floor(Number(arenaW));
+  const h = Math.floor(Number(arenaH));
+  return `static:${theme}:${Number.isFinite(w) ? w : 0}x${Number.isFinite(h) ? h : 0}:${String(tileSig)}:${String(decorSig)}`;
+}
+
+/**
+ * Bake the static tile layers plus dressing into one arena-sized
+ * offscreen canvas (issue #425): backwall/solid/oneway cells at
+ * TILE_SIZE px per cell plus one graded `decor/` sprite per decoration
+ * rect, all pre-graded for the theme. Bounce pads never bake (they
+ * squash-animate as live pooled sprites). Null headless (no document)
+ * or while any source cell is still decoding; the caller keeps the
+ * vector quads underneath and retries next frame. Never throws.
+ */
+export function bakeStaticTileLayer(
+  theme: TileTheme,
+  map: unknown,
+  arenaW: number,
+  arenaH: number,
+  decors: readonly Decoration[],
+): unknown {
+  try {
+    if (typeof document === "undefined") {
+      return null;
+    }
+    const w = Math.floor(Number(arenaW));
+    const h = Math.floor(Number(arenaH));
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 2048 || h > 2048) {
+      return null;
+    }
+    const doc = document as unknown as {
+      createElement?: (tag: string) => unknown;
+    };
+    if (typeof doc.createElement !== "function") {
+      return null;
+    }
+    const canvas = doc.createElement("canvas") as unknown as {
+      width: number;
+      height: number;
+      getContext?: (kind: string) => unknown;
+    } | null;
+    if (canvas === null || canvas === undefined) {
+      return null;
+    }
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = typeof canvas.getContext === "function"
+      ? (canvas.getContext("2d") as unknown as {
+        drawImage?: (...args: unknown[]) => void;
+      } | null)
+      : null;
+    if (ctx === null || ctx === undefined || typeof ctx.drawImage !== "function") {
+      return null;
+    }
+    const draw = ctx.drawImage.bind(ctx) as (img: unknown, x: number, y: number, w: number, h: number) => void;
+    const cellBox = TILE_SIZE + 1;
+    const rec = (map ?? null) as { widthTiles?: unknown; heightTiles?: unknown } | null;
+    const tilesW = Math.floor(Number(rec?.widthTiles ?? Math.ceil(w / TILE_SIZE)));
+    const tilesH = Math.floor(Number(rec?.heightTiles ?? Math.ceil(h / TILE_SIZE)));
+    if (!Number.isFinite(tilesW) || !Number.isFinite(tilesH) || tilesW <= 0 || tilesH <= 0) {
+      return null;
+    }
+    let painted = 0;
+    for (let ty = 0; ty < tilesH; ty += 1) {
+      for (let tx = 0; tx < tilesW; tx += 1) {
+        let kind: unknown = "empty";
+        try {
+          kind = tileKindAt(map as never, tx, ty);
+        } catch {
+          continue;
+        }
+        if (!isStaticTileKind(kind) || kind === "empty") {
+          continue;
+        }
+        const key = tileSpriteKey(kind, theme.name);
+        const source = tintedTileFor(key, theme.name) ?? tileImageFor(key);
+        if (source === null || source === undefined) {
+          continue;
+        }
+        try {
+          draw(source, tx * TILE_SIZE, ty * TILE_SIZE, cellBox, cellBox);
+          painted += 1;
+        } catch {
+          // One bad cell never blocks the rest of the bake.
+        }
+      }
+    }
+    if (Array.isArray(decors)) {
+      for (const decor of decors) {
+        try {
+          if (decor === null || decor === undefined || !(decor.w > 0 && decor.h > 0)) {
+            continue;
+          }
+          const key = decorSpriteKey(decor.kind);
+          const source = tintedDecorFor(key, theme.name) ?? decorImageFor(key);
+          if (source === null || source === undefined) {
+            continue;
+          }
+          draw(source, decor.x, decor.y, decor.w, decor.h);
+          painted += 1;
+        } catch {
+          // One bad rect never blocks the rest of the bake.
+        }
+      }
+    }
+    if (painted === 0) {
+      return null;
+    }
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+/** Live baked-layer slot (one arena-sized sprite per theme/arena). */
+export interface BakedLayerSlot {
+  key: string;
+  sprite: unknown | null;
+}
+
+/** Fresh baked-layer slot (no sprite, empty key forces the first bake). */
+export function createBakedLayerSlot(): BakedLayerSlot {
+  return { key: "", sprite: null };
+}
+
+/**
+ * Sync the baked static-layer sprite for the Pixi backend (issue #425).
+ * Re-bakes (and re-uploads via the card-texture cache) only when the
+ * static-layer key changes; every frame re-projects the arena-origin
+ * sprite at the live camera. Returns true while the baked sprite is
+ * live (the immediate pass skips its vector tiles + decor then), false
+ * on any miss so the vectors underneath keep covering the frame.
+ * Never throws.
+ */
+export function syncBakedStaticLayer(
+  pixiMod: unknown,
+  stage: unknown,
+  slot: BakedLayerSlot,
+  theme: TileTheme,
+  map: unknown,
+  arenaW: number,
+  arenaH: number,
+  decors: readonly Decoration[],
+  cam: Camera,
+  canvasW: number,
+  canvasH: number,
+): boolean {
+  try {
+    const rec = (map ?? null) as { widthTiles?: unknown; heightTiles?: unknown } | null;
+    const tilesW = Math.floor(Number(rec?.widthTiles ?? Math.ceil(Number(arenaW) / TILE_SIZE)));
+    const tilesH = Math.floor(Number(rec?.heightTiles ?? Math.ceil(Number(arenaH) / TILE_SIZE)));
+    const key = staticLayerCacheKey(
+      theme.name,
+      arenaW,
+      arenaH,
+      staticTileSignature(map, tilesW, tilesH),
+      decorSignature(decors),
+    );
+    const surface = (stage ?? null) as {
+      addChildAt?: (child: unknown, index: number) => void;
+      addChild?: (child: unknown) => void;
+    } | null;
+    const setTransform = (): void => {
+      try {
+        const sprite = slot.sprite as unknown as {
+          position?: { set?: (x: number, y: number) => void };
+          scale?: { set?: (x: number, y: number) => void };
+          visible?: boolean;
+        } | null;
+        if (sprite === null || sprite === undefined) {
+          return;
+        }
+        const origin = projectCamera(cam, canvasW, canvasH, 0, 0);
+        sprite.position?.set?.(origin.x, origin.y);
+        const scale = Number(cam.scale);
+        sprite.scale?.set?.(Number.isFinite(scale) && scale > 0 ? scale : 1, Number.isFinite(scale) && scale > 0 ? scale : 1);
+        sprite.visible = true;
+      } catch {
+        // Transform best-effort only.
+      }
+    };
+    if (slot.key === key && slot.sprite !== null && slot.sprite !== undefined) {
+      setTransform();
+      return true;
+    }
+    const canvas = bakeStaticTileLayer(theme, map, arenaW, arenaH, decors);
+    if (canvas === null || canvas === undefined) {
+      try {
+        const prior = slot.sprite as unknown as { visible?: boolean } | null;
+        if (prior !== null && prior !== undefined) {
+          prior.visible = false;
+        }
+      } catch {
+        // Hide best-effort only.
+      }
+      return false;
+    }
+    const texture = pixiTextureForCard(pixiMod, `staticlayer|${key}`, canvas);
+    if (texture === null || texture === undefined) {
+      return false;
+    }
+    try {
+      if (slot.sprite === null || slot.sprite === undefined) {
+        const Ctor = (pixiMod as unknown as { Sprite?: new () => unknown }).Sprite;
+        if (typeof Ctor !== "function") {
+          return false;
+        }
+        const created = new Ctor() as unknown as Record<string, unknown>;
+        try {
+          created["label"] = "staticTiles";
+        } catch {
+          // Label best-effort only.
+        }
+        slot.sprite = created;
+        if (surface !== null && surface !== undefined) {
+          try {
+            if (typeof surface.addChildAt === "function") {
+              surface.addChildAt(created, 0);
+            } else if (typeof surface.addChild === "function") {
+              surface.addChild(created);
+            }
+          } catch {
+            // Attach best-effort only.
+          }
+        }
+      }
+      const live = slot.sprite as unknown as Record<string, unknown>;
+      live["texture"] = texture;
+      live["visible"] = true;
+      slot.key = key;
+      setTransform();
+      return true;
+    } catch {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Live bounce-pad sprite pool (one squashing sprite per pad). */
+export interface BouncePoolSlot {
+  key: string;
+  sprites: unknown[];
+}
+
+/** Fresh bounce-pool slot (empty key forces the first build). */
+export function createBouncePoolSlot(): BouncePoolSlot {
+  return { key: "", sprites: [] };
+}
+
+/**
+ * Sync the live bounce-pad sprites for the Pixi backend (issue #425).
+ * Rebuilds the pool only when the per-theme pad set changes; every
+ * frame re-projects each pad at the live camera with the squash scale
+ * from the bounce cycle. Returns true while the pool covers every pad
+ * (the immediate pass skips its vector pads then). Never throws.
+ */
+export function syncBounceSprites(
+  pixiMod: unknown,
+  stage: unknown,
+  slot: BouncePoolSlot,
+  theme: TileTheme,
+  bounces: ReadonlyArray<{ tx: number; ty: number }>,
+  padSquash: number,
+  cam: Camera,
+  canvasW: number,
+  canvasH: number,
+  tileSize: number,
+): boolean {
+  try {
+    const coords = Array.isArray(bounces)
+      ? bounces.map((cell) => `${Math.floor(Number(cell.tx))},${Math.floor(Number(cell.ty))}`).join(";")
+      : "";
+    const key = `bounce:${typeof theme.name === "string" ? theme.name : "kilima"}:${Array.isArray(bounces) ? bounces.length : 0}:${coords}`;
+    const textureKey = tileSpriteKey("bounce", theme.name);
+    const card = tintedTileFor(textureKey, theme.name) ?? tileImageFor(textureKey);
+    if (card === null || card === undefined) {
+      return false;
+    }
+    const texture = pixiTextureForCard(pixiMod, `bouncecard|${typeof theme.name === "string" ? theme.name : "kilima"}`, card);
+    if (texture === null || texture === undefined) {
+      return false;
+    }
+    const surface = (stage ?? null) as {
+      addChildAt?: (child: unknown, index: number) => void;
+      addChild?: (child: unknown) => void;
+      removeChild?: (child: unknown) => void;
+    } | null;
+    if (slot.key !== key) {
+      try {
+        if (surface !== null && surface !== undefined && typeof surface.removeChild === "function") {
+          for (const old of slot.sprites) {
+            try {
+              surface.removeChild(old);
+            } catch {
+              // Detach best-effort only.
+            }
+          }
+        }
+      } catch {
+        // Detach best-effort only.
+      }
+      slot.sprites = [];
+      const Ctor = (pixiMod as unknown as { Sprite?: new () => unknown }).Sprite;
+      if (typeof Ctor !== "function") {
+        return false;
+      }
+      for (let i = 0; i < (Array.isArray(bounces) ? bounces.length : 0); i += 1) {
+        try {
+          const created = new Ctor() as unknown as Record<string, unknown>;
+          try {
+            created["label"] = "bouncePad";
+          } catch {
+            // Label best-effort only.
+          }
+          created["texture"] = texture;
+          created["visible"] = true;
+          slot.sprites.push(created);
+          if (surface !== null && surface !== undefined) {
+            try {
+              if (typeof surface.addChildAt === "function") {
+                surface.addChildAt(created, 1);
+              } else if (typeof surface.addChild === "function") {
+                surface.addChild(created);
+              }
+            } catch {
+              // Attach best-effort only.
+            }
+          }
+        } catch {
+          // One bad sprite never blocks the rest of the pool.
+        }
+      }
+      slot.key = key;
+    }
+    if (slot.sprites.length !== (Array.isArray(bounces) ? bounces.length : 0)) {
+      return false;
+    }
+    const squash = Number.isFinite(padSquash) && (padSquash as number) > 0 ? (padSquash as number) : 1;
+    const padH = BOUNCE_PAD_H * cam.scale * squash;
+    const cellBox = tileSize + 1;
+    for (let i = 0; i < slot.sprites.length; i += 1) {
+      const cell = (bounces as Array<{ tx: number; ty: number }>)[i];
+      const sprite = slot.sprites[i] as unknown as {
+        position?: { set?: (x: number, y: number) => void };
+        scale?: { set?: (x: number, y: number) => void };
+        visible?: boolean;
+      } | null;
+      if (cell === undefined || sprite === null || sprite === undefined) {
+        continue;
+      }
+      try {
+        const x = projectCamera(cam, canvasW, canvasH, cell.tx * TILE_SIZE, 0).x;
+        const top = projectCamera(cam, canvasW, canvasH, 0, cell.ty * TILE_SIZE).y;
+        const padY = top + cellBox - padH;
+        sprite.position?.set?.(x, padY);
+        // The staged bounce cell is VENDOR_CELL px square; the sprite
+        // spans the full cell box wide and the squashing pad tall.
+        sprite.scale?.set?.(cellBox / 18, Math.max(0.01, padH / 18));
+        sprite.visible = true;
+      } catch {
+        // One bad transform never blocks the rest of the pool.
+      }
+    }
+    return slot.sprites.length > 0 || (Array.isArray(bounces) ? bounces.length === 0 : true);
+  } catch {
+    return false;
   }
 }
 
@@ -2979,6 +3897,10 @@ function publishFrameProbes(
       // resolution syncFramePlayers poses the Pixi nodes with, so the
       // probe surface names pack art on both backends.
       texture: textureKeyForPlayer(p, pose),
+      // Live equipment style per player (issue #425): the local kit vs
+      // the per-set bot reads, so the match screen distinguishes bots
+      // from the local player by sprite family as well as colour.
+      equipment: botEquipmentVariant(p.index),
     };
   });
   publishGameProbes(
@@ -2993,6 +3915,40 @@ function publishFrameProbes(
     anim,
     extras,
   );
+}
+
+/**
+ * Publish the baked static-layer state for the Pixi backend (issue
+ * #425): whether the arena-sized vendor-art texture and the pooled
+ * bounce sprites are live this frame (the immediate pass skips its
+ * vector tiles + decor + pads exactly then). Merges into both probe
+ * surfaces; never throws, never gates the frame.
+ */
+export function publishBakeProbes(
+  tilesBaked: boolean,
+  bounceLive: boolean,
+  staticLayerKey: string,
+): void {
+  try {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const scope = window as unknown as Record<string, unknown>;
+    const game = scope["__game"] as Record<string, unknown> | undefined;
+    if (game !== undefined && game !== null && typeof game === "object") {
+      game["tilesBaked"] = tilesBaked === true;
+      game["bounceLive"] = bounceLive === true;
+      game["staticLayerKey"] = typeof staticLayerKey === "string" ? staticLayerKey : "";
+    }
+    const scrapline = scope["__scrapline"] as Record<string, unknown> | undefined;
+    if (scrapline !== undefined && scrapline !== null && typeof scrapline === "object") {
+      scrapline["tilesBaked"] = tilesBaked === true;
+      scrapline["bounceLive"] = bounceLive === true;
+      scrapline["staticLayerKey"] = typeof staticLayerKey === "string" ? staticLayerKey : "";
+    }
+  } catch {
+    // Probe mirrors never break the frame.
+  }
 }
 
 function paintFrame2D(
@@ -3032,6 +3988,27 @@ function paintFrame2D(
   ctx.fillRect(arena.x, arena.y, frame.arena.width * cam.scale, frame.arena.height * cam.scale);
   paintBackdrop2D(ctx, cam.x, cam.y, canvasWidth, canvasHeight, activeTheme.name);
   paintDecor2D(ctx, px, py, cam.scale, decors);
+  // Dressing pack sprites (issue #425): one staged `decor/` cell over
+  // each vector decor quad, so terrain-edge dressing reads as authored
+  // art. Undecoded art is a silent no-op (the vector quad stays).
+  try {
+    for (const decor of decors) {
+      if (!(decor.w > 0 && decor.h > 0)) {
+        continue;
+      }
+      paintDecorSprite(
+        ctx,
+        decorSpriteKey(decor.kind),
+        px(decor.x),
+        py(decor.y),
+        decor.w * cam.scale,
+        decor.h * cam.scale,
+        activeTheme.name,
+      );
+    }
+  } catch {
+    // Overlay best-effort only: vectors already cover every rect.
+  }
   paintTiles2D(ctx, px, py, tileSize, cam.scale, layers, activeTheme, padSquash);
   paintLights2D(ctx, px, py, cam.scale, lights, nowMs);
   // Ambient particle bed: per-theme background life behind gameplay
@@ -3151,7 +4128,26 @@ function paintFrame2D(
     ctx.beginPath();
     ctx.arc(px(flash.x), py(flash.y), radius, 0, Math.PI * 2);
     ctx.fill();
+    // Pack flash card over the vector dot (issue #425): flare on
+    // explosions, light on shots/bounces. Silent no-op pre-decode.
+    try {
+      ctx.save();
+      // Flash alpha rides ttl over the event-flash lifetime (flashes
+      // carry no `life` field, so tracerOpacity would read NaN).
+      ctx.globalAlpha = Math.max(0, Math.min(1, flash.ttl / FLASH_TTL));
+      paintCombatFxSprite(
+        ctx,
+        combatFxOverlayKey("flash", 0, flash.kind),
+        px(flash.x),
+        py(flash.y),
+        radius * 2.4,
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector dot stays.
+    }
   }
+  let tracerSalt = 0;
   for (const tracer of tracers) {
     ctx.save();
     ctx.globalAlpha = tracerOpacity(tracer);
@@ -3163,7 +4159,27 @@ function paintFrame2D(
     ctx.lineTo(px(tracer.x2), py(tracer.y2));
     ctx.stroke();
     ctx.restore();
+    // Pack trail card along the shot line (issue #425). Silent no-op
+    // pre-decode; the alpha rides the tracer fade above.
+    try {
+      ctx.save();
+      ctx.globalAlpha = tracerOpacity(tracer);
+      paintTracerSprite(
+        ctx,
+        combatFxOverlayKey("trail", tracerSalt),
+        px(tracer.x1),
+        py(tracer.y1),
+        px(tracer.x2),
+        py(tracer.y2),
+        Math.max(3, tracer.width * cam.scale),
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector line stays.
+    }
+    tracerSalt += 1;
   }
+  let muzzleSalt = 0;
   for (const muzzle of muzzles) {
     ctx.save();
     paintGlowHalo2D(ctx, px(muzzle.x), py(muzzle.y), MUZZLE_HALO_R, cam.scale, "#fff7cc");
@@ -3173,7 +4189,25 @@ function paintFrame2D(
     ctx.arc(px(muzzle.x), py(muzzle.y), 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    // Pack muzzle card over the vector dot (issue #425): cycles the
+    // muzzle run so repeat fire flickers instead of holding one card.
+    try {
+      ctx.save();
+      ctx.globalAlpha = tracerOpacity(muzzle);
+      paintCombatFxSprite(
+        ctx,
+        combatFxOverlayKey("muzzle", muzzleSalt),
+        px(muzzle.x),
+        py(muzzle.y),
+        14 * cam.scale,
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector dot stays.
+    }
+    muzzleSalt += 1;
   }
+  let sparkSalt = 0;
   for (const spark of sparks) {
     ctx.save();
     ctx.globalAlpha = tracerOpacity(spark);
@@ -3182,7 +4216,24 @@ function paintFrame2D(
     ctx.arc(px(spark.x), py(spark.y), 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    // Pack spark card over the vector dot (issue #425).
+    try {
+      ctx.save();
+      ctx.globalAlpha = tracerOpacity(spark);
+      paintCombatFxSprite(
+        ctx,
+        combatFxOverlayKey("spark", sparkSalt),
+        px(spark.x),
+        py(spark.y),
+        8 * cam.scale,
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector dot stays.
+    }
+    sparkSalt += 1;
   }
+  let burstSalt = 0;
   for (const burst of bursts) {
     const pos = burstPosition(burst);
     ctx.save();
@@ -3192,6 +4243,22 @@ function paintFrame2D(
     ctx.arc(px(pos.x), py(pos.y), 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+    // Pack fire card over the vector burst (issue #425).
+    try {
+      ctx.save();
+      ctx.globalAlpha = tracerOpacity(burst);
+      paintCombatFxSprite(
+        ctx,
+        combatFxOverlayKey("fire", burstSalt),
+        px(pos.x),
+        py(pos.y),
+        12 * cam.scale,
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector dot stays.
+    }
+    burstSalt += 1;
   }
   for (const particle of particles) {
     ctx.save();
@@ -3830,6 +4897,13 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   // Live per-player composed-sprite nodes (real Pixi containers on the
   // Pixi backend, plain-object stubs on the canvas2d fallback).
   const playerNodes: PlayerNode[] = [];
+  // Baked static-layer sprite plus the live bounce-pad pool (issue
+  // #425): one arena-sized texture per theme/arena/seed with pooled
+  // squash-animated pads, so the Pixi backend paints authored tileset
+  // art instead of flat vector fills. Vectors stay underneath as the
+  // decode-miss fallback (tilesBaked/bounceLive skip them when live).
+  const bakedLayerSlot = createBakedLayerSlot();
+  const bouncePoolSlot = createBouncePoolSlot();
   // Per-player animation accumulators plus the session clock anchors
   // mapping foreign hurt timestamps onto the perf-ms draw clock.
   const animStates: AnimState[] = [];
@@ -4772,6 +5846,55 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         // the player box with the vector body hidden underneath.
         syncPlayerSpriteTextures(mod, playerNodes, frame, anims);
         publishFrameProbes(playerNodes, frame, cam, logicalW, logicalH, muzzles, anims);
+        // Baked static tile layer plus live bounce-pad sprites (issue
+        // #425): one arena-sized vendor-art texture per theme/arena/seed
+        // with squash-animated pads, so the Pixi backend paints the same
+        // authored tilesets the canvas2d backend overlays. Either miss
+        // keeps its vectors underneath (the skip flags stay false).
+        const tilesBaked = ((): boolean => {
+          try {
+            return syncBakedStaticLayer(
+              mod,
+              app.stage,
+              bakedLayerSlot,
+              theme,
+              map,
+              frame.arena.width,
+              frame.arena.height,
+              decors,
+              cam,
+              logicalW,
+              logicalH,
+            ) === true;
+          } catch {
+            return false;
+          }
+        })();
+        const bounceLive = ((): boolean => {
+          try {
+            return syncBounceSprites(
+              mod,
+              app.stage,
+              bouncePoolSlot,
+              theme,
+              layers.bounces,
+              padSquash,
+              cam,
+              logicalW,
+              logicalH,
+              TILE_SIZE * cam.scale,
+            ) === true;
+          } catch {
+            return false;
+          }
+        })();
+        // Probe-visible bake state for the benchmark capture (the
+        // immediate pass skips its vectors exactly when these read true).
+        try {
+          publishBakeProbes(tilesBaked, bounceLive, bakedLayerSlot.key);
+        } catch {
+          // Probe best-effort only.
+        }
         paintFramePixi(
           graphics,
           frame,
@@ -4796,6 +5919,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           hurtPulse,
           ambientBed,
           anims,
+          tilesBaked,
+          bounceLive,
         );
         // High-quality Pixi filter pass (best-effort): Glow on the fx
         // layer, Shockwave from live rings, RGBSplit while hurt. Low

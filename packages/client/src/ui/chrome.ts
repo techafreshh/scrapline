@@ -252,69 +252,6 @@ function readFrameAttr(el: {
 }
 
 /**
- * Stamp one element with a chrome probe key plus its sliced art as a
- * single plate (`background-repeat: no-repeat` with a full-bleed size
- * so a 256px riveted panel never tiles across a wide container; issue
- * #359). `image-rendering: pixelated` keeps the plates crisp at any
- * camera/browser zoom. Change-guarded so the 20 Hz HUD mirror stays
- * cheap; null-safe and never throws. Surfaces whose frame comes from
- * CSS 9-slice (`border-image`) should use stampFrame instead so the
- * inline plate cannot double the frame.
- */
-export function stampChrome(el: unknown, key: string): void {
-  if (typeof el !== "object" || el === null) {
-    return;
-  }
-  if (chromeFileFor(key) === null) {
-    return;
-  }
-  const target = el as {
-    setAttribute?: unknown;
-    getAttribute?: unknown;
-    style?: unknown;
-  };
-  if (readFrameAttr(target) !== key) {
-    try {
-      if (typeof target.setAttribute === "function") {
-        (target.setAttribute as (name: string, value: string) => void).call(
-          target,
-          "data-frame",
-          key,
-        );
-      }
-    } catch {
-      // Read-only shims: the style writes below still land.
-    }
-  }
-  const background = chromeBackgroundFor(key);
-  try {
-    const style = target.style;
-    if (typeof style === "object" && style !== null) {
-      const bag = style as Record<string, unknown>;
-      if (bag["backgroundImage"] !== background) {
-        bag["backgroundImage"] = background;
-      }
-      // Single-plate guard (issue #359): wide containers must never
-      // repeat the art; the plate fills its module exactly once.
-      if (bag["backgroundRepeat"] !== "no-repeat") {
-        bag["backgroundRepeat"] = "no-repeat";
-      }
-      if (bag["backgroundSize"] !== "100% 100%") {
-        bag["backgroundSize"] = "100% 100%";
-      }
-      if (bag["backgroundPosition"] !== "center") {
-        bag["backgroundPosition"] = "center";
-      }
-      if (bag["imageRendering"] !== "pixelated") {
-        bag["imageRendering"] = "pixelated";
-      }
-    }
-  } catch {
-    // Style-less fakes: the data-frame above still carries the key.
-  }
-}
-
-/**
  * Stamp only the `data-frame` probe key, leaving the visuals to the
  * CSS 9-slice frame (`border-image`). Menu panels and buttons ride
  * their frames from panel.css/button.css/chrome.css; an inline plate
@@ -413,11 +350,14 @@ export interface HudChromeHandles {
 }
 
 /**
- * Stamp one plate per HUD cluster (issue #359): status, score/timer,
- * kill feed, and ammo module. The full-width `#hud` container is
- * cleared to `background-image: none` so the 256px riveted panel can
- * no longer tile across the top. Change-guarded per element so the
- * every-frame mirror stays cheap; null-safe and never throws.
+ * Stamp the probe key per HUD cluster (issues #359, #424): status,
+ * score/timer, kill feed, and ammo module. The frames ride the CSS
+ * 9-slice `border-image` plates in chrome.css, so only the
+ * `data-frame` key is stamped here (never an inline plate that could
+ * squash the bevels or double the CSS frame). The full-width `#hud`
+ * container is cleared to `background-image: none`. Change-guarded
+ * per element so the every-frame mirror stays cheap; null-safe and
+ * never throws.
  */
 export function applyHudChrome(
   handles: HudChromeHandles | null | undefined,
@@ -434,27 +374,27 @@ export function applyHudChrome(
   }
   try {
     if (handles.status !== undefined && handles.status !== null) {
-      stampChrome(handles.status, HUD_FRAME_KEY);
+      stampFrame(handles.status, HUD_FRAME_KEY);
     }
   } catch {
     // Hostile shims: the remaining modules still land.
   }
   try {
     if (handles.center !== undefined && handles.center !== null) {
-      stampChrome(handles.center, HUD_FRAME_KEY);
+      stampFrame(handles.center, HUD_FRAME_KEY);
     }
   } catch {
     // Hostile shims: the remaining modules still land.
   }
   try {
     if (handles.killfeed !== undefined && handles.killfeed !== null) {
-      stampChrome(handles.killfeed, HUD_FRAME_KEY);
+      stampFrame(handles.killfeed, HUD_FRAME_KEY);
     }
   } catch {
     // Hostile shims: the ammo module below still lands.
   }
   try {
-    stampChrome(handles.ammoModule, AMMO_MODULE_KEY);
+    stampFrame(handles.ammoModule, AMMO_MODULE_KEY);
   } catch {
     // Hostile shims: the cluster stamps above already landed.
   }

@@ -53,7 +53,6 @@ import {
   SCROLLBAR_KEY,
   SLIDER_THUMB_KEY,
   SLIDER_TRACK_KEY,
-  stampChrome,
   stampFrame,
   TOAST_KEY,
   TOGGLE_OFF_KEY,
@@ -322,34 +321,6 @@ describe("chrome files", () => {
   });
 });
 
-describe("stampChrome", () => {
-  it("stamps data-frame plus a single-plate pixelated background", () => {
-    const el = makeEl("div");
-    stampChrome(el, HUD_FRAME_KEY);
-    expect(el.getAttribute("data-frame")).toBe("ui.panel");
-    expect(el.style["backgroundImage"]).toBe(
-      'url("./assets/atlas/ui/panel.png")',
-    );
-    expect(el.style["imageRendering"]).toBe("pixelated");
-  });
-
-  it("never tiles the plate across a wide container (issue #359)", () => {
-    const el = makeEl("div");
-    stampChrome(el, HUD_FRAME_KEY);
-    expect(el.style["backgroundRepeat"]).toBe("no-repeat");
-    expect(el.style["backgroundSize"]).toBe("100% 100%");
-    expect(el.style["backgroundPosition"]).toBe("center");
-  });
-
-  it("ignores unknown keys and hostile handles", () => {
-    const el = makeEl("div");
-    stampChrome(el, "ui.nope");
-    expect(el.getAttribute("data-frame")).toBe(null);
-    expect(() => stampChrome(null, HUD_FRAME_KEY)).not.toThrow();
-    expect(() => stampChrome(undefined, HUD_FRAME_KEY)).not.toThrow();
-  });
-});
-
 describe("stampFrame/clearChrome", () => {
   it("stamps the probe key with no inline plate (single CSS frame)", () => {
     const el = makeEl("button");
@@ -360,8 +331,8 @@ describe("stampFrame/clearChrome", () => {
 
   it("clears stale plates so containers read background-image none", () => {
     const el = makeEl("div");
-    stampChrome(el, HUD_FRAME_KEY);
-    expect(el.style["backgroundImage"]).not.toBe("none");
+    stampFrame(el, HUD_FRAME_KEY);
+    expect(el.getAttribute("data-frame")).toBe("ui.panel");
     clearChrome(el);
     expect(el.getAttribute("data-frame")).toBe(null);
     expect(el.style["backgroundImage"]).toBe("none");
@@ -378,28 +349,30 @@ describe("stampFrame/clearChrome", () => {
 });
 
 describe("applyHudChrome", () => {
-  it("stamps one plate per cluster and clears the wide container", () => {
+  it("stamps probe keys per cluster with no inline plate and clears the wide container", () => {
     const hud = makeEl("div");
     const status = makeEl("div");
     const center = makeEl("div");
     const killfeed = makeEl("div");
     const ammoModule = makeEl("div");
+    // A stale stretched plate must not survive the frame-owned
+    // migration (issue #424): pre-seed one so the stamp must clear it.
+    for (const module of [status, center, killfeed, ammoModule]) {
+      module.style["backgroundImage"] =
+        'url("./assets/atlas/ui/panel.png")';
+    }
     applyHudChrome({ hud, status, center, killfeed, ammoModule });
     // The full-width container never carries art (issue #359).
     expect(hud.getAttribute("data-frame")).toBe(null);
     expect(hud.style["backgroundImage"]).toBe("none");
+    // Frames ride the CSS 9-slice plates (issue #424): only the probe
+    // key is stamped, never an inline plate that could squash.
     for (const module of [status, center, killfeed]) {
       expect(module.getAttribute("data-frame")).toBe("ui.panel");
-      expect(module.style["backgroundImage"]).toBe(
-        'url("./assets/atlas/ui/panel.png")',
-      );
-      expect(module.style["backgroundRepeat"]).toBe("no-repeat");
+      expect(module.style["backgroundImage"]).toBe("none");
     }
     expect(ammoModule.getAttribute("data-frame")).toBe("ui.slot");
-    expect(ammoModule.style["backgroundImage"]).toBe(
-      'url("./assets/atlas/ui/panel.inset.png")',
-    );
-    expect(ammoModule.style["backgroundRepeat"]).toBe("no-repeat");
+    expect(ammoModule.style["backgroundImage"]).toBe("none");
   });
 
   it("no-ops on null handles", () => {

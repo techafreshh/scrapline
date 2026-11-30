@@ -3,7 +3,8 @@
 // sticky CTA keeps an opaque backdrop above the legacy z-index 1
 // siblings below ~700px viewport height (accent face + opaque halo,
 // z-index 2 from the stacking authority), the column carries a visible
-// bottom fade affordance beside the thin scrollbar, and the 720p pins
+// bottom fade affordance beside the floating thin scrollbar (#416),
+// and the 720p pins
 // stay exactly as issues #381/#359/#387 set them. Mirrors
 // tests/menu-short.test.js (freePort + spawned server.js + get() +
 // ruleBody/declarationValue/shortBlock helpers).
@@ -160,7 +161,7 @@ test("static short block fades the column bottom while keeping internal scroll",
   const source = fs.readFileSync(MENU_CSS, "utf8");
   const body = shortColumnBody(source);
   assert.equal(declarationValue(body, "overflow-y"), "auto");
-  assert.equal(declarationValue(body, "scrollbar-gutter"), "stable");
+  assert.equal(declarationValue(body, "scrollbar-gutter"), "auto");
   assert.match(declarationValue(body, "mask-image") || "", /linear-gradient\(to bottom/);
   assert.match(declarationValue(body, "-webkit-mask-image") || "", /linear-gradient\(to bottom/);
   assert.match(declarationValue(body, "mask-image") || "", /transparent/);

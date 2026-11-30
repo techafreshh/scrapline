@@ -671,3 +671,62 @@ describe("self marker static CSS (issue #418)", () => {
     expect(hud).toContain("@keyframes self-protected-pulse");
   });
 });
+
+describe("HUD guard on stamped overlays (issue #419)", () => {
+  it("hides guarded bots when the layout carries the logical box", () => {
+    // Stamped regime: offsetWidth/offsetHeight read the logical 640x360
+    // box while the bounding rect already equals the stage (1109x624
+    // at left 100, top 50). The bot anchor at logical (433, 224) maps
+    // to viewport (850, 438) — inside the padded cluster — and hides;
+    // the always-on self id keeps its tag plus ground bracket.
+    const doc: FakeDoc = {
+      elements: new Map<string, FakeEl>(),
+      createElement: (): FakeEl => makeEl(doc),
+    };
+    const cluster = { left: 820, top: 400, right: 880, bottom: 470 };
+    (doc as unknown as Record<string, unknown>)["getElementById"] = (
+      id: string,
+    ): FakeEl | null => {
+      if (id !== "hud-status") {
+        return null;
+      }
+      const el = makeEl(doc);
+      (el as unknown as Record<string, unknown>)["getBoundingClientRect"] =
+        () => ({ ...cluster });
+      return el;
+    };
+    const container = makeEl(doc);
+    Object.defineProperty(container, "ownerDocument", {
+      value: doc,
+      enumerable: true,
+    });
+    (container as unknown as Record<string, unknown>)[
+      "getBoundingClientRect"
+    ] = () => ({ left: 100, top: 50, width: 1109, height: 624 });
+    Object.defineProperty(container, "offsetWidth", {
+      value: 640,
+      enumerable: true,
+    });
+    Object.defineProperty(container, "offsetHeight", {
+      value: 360,
+      enumerable: true,
+    });
+    const handles: NametagHandles = {
+      container: container as unknown as HTMLElement,
+    };
+    updateNametags(handles, {
+      players: twoPlayers(),
+      camera: headOnCamera(),
+      canvasW: 640,
+      canvasH: 360,
+      show: true,
+    });
+    expect(container.children).toHaveLength(2);
+    const ids = container.children.map((kid) =>
+      kid.getAttribute("data-player"),
+    );
+    expect(ids).toContain("0");
+    expect(ids).toContain("self-ground-0");
+    expect(ids).not.toContain("1");
+  });
+});

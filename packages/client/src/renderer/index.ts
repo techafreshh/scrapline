@@ -2282,6 +2282,37 @@ function flashCss(kind: Flash["kind"]): string {
   return "#fde047";
 }
 
+/**
+ * Pickup ids whose plaque icon paints this draw (issue #419): the
+ * shared pad-label selector winners (cap-3 nearest in radius, held
+ * and offscreen culled), so the canvas icon set can never outnumber
+ * the DOM labels. Null when the frame is hostile (the paint loops
+ * fall back to full detail, like before).
+ */
+function pickupIconIds(
+  frame: Frame,
+  cam: Camera | null,
+  canvasW: number,
+  canvasH: number,
+): Set<number> | null {
+  try {
+    const first = frame.players[0];
+    const winners = selectVisiblePadlabels(frame.pickups, {
+      camera: cam ?? null,
+      canvasW,
+      canvasH,
+      focusX:
+        first !== undefined ? first.x + first.w / 2 : null,
+      focusY:
+        first !== undefined ? first.y + first.h / 2 : null,
+      heldWeapon: first?.weapon,
+    });
+    return new Set(winners.map((selection) => selection.pickup.id));
+  } catch {
+    return null;
+  }
+}
+
 function paintFramePixi(
   graphics: {
     clear(): unknown;
@@ -2387,6 +2418,9 @@ function paintFramePixi(
       prop.hp,
     );
   }
+  // Plaque icons ride the label winners only (issue #419): every
+  // other pad keeps its base sprite (the affordance) with no icon.
+  const iconIds = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
   for (const pickup of frame.pickups) {
     if (!pickup.active) {
       continue;
@@ -2398,6 +2432,7 @@ function paintFramePixi(
       cam.scale,
       pickup.kind,
       pickup.weapon,
+      iconIds === null ? true : iconIds.has(pickup.id),
     );
   }
   for (const proj of frame.projectiles) {
@@ -3118,11 +3153,14 @@ function paintFrame2D(
       // Overlay best-effort only.
     }
   }
+  // Plaque icons ride the label winners only (issue #419): every
+  // other pad keeps its base sprite (the affordance) with no icon.
+  const iconIds2D = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
   for (const pickup of frame.pickups) {
     if (!pickup.active) {
       continue;
     }
-    paintPickup2D(ctx, px(pickup.x), py(pickup.y), cam.scale, pickup.kind, pickup.weapon);
+    paintPickup2D(ctx, px(pickup.x), py(pickup.y), cam.scale, pickup.kind, pickup.weapon, iconIds2D === null ? true : iconIds2D.has(pickup.id));
     // Pack pad overlay plus the glow pulse (issue #267): the `pads/`
     // card over the vector pad, then a pulsing halo whose alpha rides
     // padGlowAlphaAt(nowMs) so samples 400ms apart always differ.

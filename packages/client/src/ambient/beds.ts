@@ -112,13 +112,13 @@ export function createAmbientBed(): AmbientBed {
 export const AMBIENT_MOTE_CAP = 320;
 /** Hard cap on live birds (kilima cruises a pair). */
 export const AMBIENT_BIRD_CAP = 3;
-/** kilima dust spawn per draw (1 x 160-draw life ~= 160 live). */
+/** kilima dust life in draws (one spawn every other draw ~= 80 live, issue #419). */
 export const AMBIENT_DUST_TTL = 160;
-/** frostbite snowfall spawn per draw (2 x 150-draw life ~= 300 live). */
+/** frostbite snowfall flakes per spawn (spawned every other draw ~= 150 live, issue #419). */
 export const AMBIENT_SNOW_PER_DRAW = 2;
 /** frostbite snowfall life in draws (well past the 2s probe window). */
 export const AMBIENT_SNOW_TTL = 150;
-/** dune shimmer/streak life in draws (2 per draw ~= 220 live). */
+/** dune shimmer/streak life in draws (one per draw, alternating ~= 110 live, issue #419). */
 export const AMBIENT_DUNE_TTL = 110;
 /** Bird cruise: cross (viewW + margin) in this many draws (~3.5s). */
 export const AMBIENT_BIRD_CROSS_DRAWS = 210;
@@ -195,6 +195,22 @@ export function ambientHash01(n: number): number {
   h = Math.imul(h, 2246822519) >>> 0;
   h ^= h >>> 13;
   return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Center-weighted unit spread from two uniform draws (issue #419):
+ * averaging two hashes yields a triangular distribution peaked at 0.5,
+ * so ambient motes concentrate near the view center (the action)
+ * while still covering the full view. Pure: no DOM, no clock.
+ */
+export function spawnSpread01(h1: number, h2: number): number {
+  const a = Number.isFinite(h1) ? h1 : 0.5;
+  const b = Number.isFinite(h2) ? h2 : 0.5;
+  const spread = (a + b) / 2;
+  if (!Number.isFinite(spread)) {
+    return 0.5;
+  }
+  return Math.min(1, Math.max(0, spread));
 }
 
 /** Ambient update arguments (all plain numbers plus theme/quality). */
@@ -282,23 +298,34 @@ export function updateAmbientBed(
   const y0 = camY - viewH / 2 - m;
   const y1 = camY + viewH / 2 + m;
   if (theme === "kilima") {
-    const fx = ambientHash01(tick * 3 + 7);
-    const fy = ambientHash01(tick * 5 + 13);
-    bed.motes.push({
-      x: x0 + fx * (x1 - x0),
-      y: y0 + fy * (y1 - y0),
-      vx: 0.4 + 0.5 * ambientHash01(tick * 7 + 1),
-      vy: -(0.15 + 0.2 * ambientHash01(tick * 11 + 2)),
-      ttl: AMBIENT_DUST_TTL,
-      life: AMBIENT_DUST_TTL,
-      size: 2,
-      color: AMBIENT_DUST_HEX,
-      css: AMBIENT_DUST_CSS,
-      alpha: 0.5,
-      sway: 0.25,
-      phase: ambientHash01(tick * 17 + 3) * Math.PI * 2,
-      kind: "dust",
-    });
+    // Halved dust rate (issue #419): one mote every other draw,
+    // center-weighted so the haze reads near the fight, not on
+    // every tile.
+    if (tick % 2 === 0) {
+      const fx = spawnSpread01(
+        ambientHash01(tick * 3 + 7),
+        ambientHash01(tick * 5 + 71),
+      );
+      const fy = spawnSpread01(
+        ambientHash01(tick * 5 + 13),
+        ambientHash01(tick * 7 + 73),
+      );
+      bed.motes.push({
+        x: x0 + fx * (x1 - x0),
+        y: y0 + fy * (y1 - y0),
+        vx: 0.4 + 0.5 * ambientHash01(tick * 7 + 1),
+        vy: -(0.15 + 0.2 * ambientHash01(tick * 11 + 2)),
+        ttl: AMBIENT_DUST_TTL,
+        life: AMBIENT_DUST_TTL,
+        size: 2,
+        color: AMBIENT_DUST_HEX,
+        css: AMBIENT_DUST_CSS,
+        alpha: 0.4,
+        sway: 0.25,
+        phase: ambientHash01(tick * 17 + 3) * Math.PI * 2,
+        kind: "dust",
+      });
+    }
     // Crossing pair: at most two birds, spawned at the upwind edge (or
     // mid-view for the first of a fresh bed so a restart crosses the
     // mid-band within ~1s). Cruise height stays inside the middle band
@@ -319,57 +346,87 @@ export function updateAmbientBed(
       });
     }
   } else if (theme === "dune") {
-    // Heat shimmer rising off the lower half plus one fast sand streak
-    // per draw (constant rightward wind).
-    bed.motes.push({
-      x: x0 + ambientHash01(tick * 13 + 21) * (x1 - x0),
-      y: y0 + (0.4 + 0.6 * ambientHash01(tick * 17 + 31)) * (y1 - y0),
-      vx: 0.2,
-      vy: -(0.5 + 0.4 * ambientHash01(tick * 19 + 41)),
-      ttl: AMBIENT_DUNE_TTL,
-      life: AMBIENT_DUNE_TTL,
-      size: 2,
-      color: AMBIENT_SHIMMER_HEX,
-      css: AMBIENT_SHIMMER_CSS,
-      alpha: 0.32,
-      sway: 0.3,
-      phase: ambientHash01(tick * 23 + 51) * Math.PI * 2,
-      kind: "shimmer",
-    });
-    bed.motes.push({
-      x: x0 + ambientHash01(tick * 29 + 61) * (x1 - x0),
-      y: y0 + ambientHash01(tick * 31 + 71) * (y1 - y0),
-      vx: 2.5 + ambientHash01(tick * 37 + 81) * 1.0,
-      vy: 0,
-      ttl: AMBIENT_DUNE_TTL,
-      life: AMBIENT_DUNE_TTL,
-      size: AMBIENT_STREAK_LEN,
-      color: AMBIENT_STREAK_HEX,
-      css: AMBIENT_STREAK_CSS,
-      alpha: 0.8,
-      sway: 0,
-      phase: 0,
-      kind: "streak",
-    });
-  } else {
-    // Frostbite snowfall: two flakes per draw along the top edge,
-    // falling with a lateral sway.
-    for (let k = 0; k < AMBIENT_SNOW_PER_DRAW; k += 1) {
+    // Alternating shimmer/streak (issue #419): one mote per draw,
+    // center-weighted, so the heat reads near the fight instead of
+    // blanketing the map.
+    if (tick % 2 === 0) {
       bed.motes.push({
-        x: x0 + ambientHash01(tick * 13 + k * 101 + 91) * (x1 - x0),
-        y: y0 - 8 - ambientHash01(tick * 17 + k * 103 + 93) * 20,
-        vx: -0.2 + 0.4 * ambientHash01(tick * 19 + k * 107 + 95),
-        vy: 0.7 + 0.6 * ambientHash01(tick * 23 + k * 109 + 97),
-        ttl: AMBIENT_SNOW_TTL,
-        life: AMBIENT_SNOW_TTL,
+        x:
+          x0 +
+          spawnSpread01(
+            ambientHash01(tick * 13 + 21),
+            ambientHash01(tick * 17 + 83),
+          ) *
+            (x1 - x0),
+        y: y0 + (0.4 + 0.6 * ambientHash01(tick * 17 + 31)) * (y1 - y0),
+        vx: 0.2,
+        vy: -(0.5 + 0.4 * ambientHash01(tick * 19 + 41)),
+        ttl: AMBIENT_DUNE_TTL,
+        life: AMBIENT_DUNE_TTL,
         size: 2,
-        color: AMBIENT_SNOW_HEX,
-        css: AMBIENT_SNOW_CSS,
-        alpha: 0.95,
-        sway: 0.5,
-        phase: ambientHash01(tick * 29 + k * 113 + 99) * Math.PI * 2,
-        kind: "snow",
+        color: AMBIENT_SHIMMER_HEX,
+        css: AMBIENT_SHIMMER_CSS,
+        alpha: 0.32,
+        sway: 0.3,
+        phase: ambientHash01(tick * 23 + 51) * Math.PI * 2,
+        kind: "shimmer",
       });
+    } else {
+      bed.motes.push({
+        x:
+          x0 +
+          spawnSpread01(
+            ambientHash01(tick * 29 + 61),
+            ambientHash01(tick * 31 + 87),
+          ) *
+            (x1 - x0),
+        y:
+          y0 +
+          spawnSpread01(
+            ambientHash01(tick * 31 + 71),
+            ambientHash01(tick * 37 + 89),
+          ) *
+            (y1 - y0),
+        vx: 2.5 + ambientHash01(tick * 37 + 81) * 1.0,
+        vy: 0,
+        ttl: AMBIENT_DUNE_TTL,
+        life: AMBIENT_DUNE_TTL,
+        size: AMBIENT_STREAK_LEN,
+        color: AMBIENT_STREAK_HEX,
+        css: AMBIENT_STREAK_CSS,
+        alpha: 0.65,
+        sway: 0,
+        phase: 0,
+        kind: "streak",
+      });
+    }
+  } else {
+    // Halved snowfall (issue #419): two flakes every other draw along
+    // the top edge, center-weighted, falling with a lateral sway.
+    if (tick % 2 === 0) {
+      for (let k = 0; k < AMBIENT_SNOW_PER_DRAW; k += 1) {
+        bed.motes.push({
+          x:
+            x0 +
+            spawnSpread01(
+              ambientHash01(tick * 13 + k * 101 + 91),
+              ambientHash01(tick * 17 + k * 103 + 101),
+            ) *
+              (x1 - x0),
+          y: y0 - 8 - ambientHash01(tick * 17 + k * 103 + 93) * 20,
+          vx: -0.2 + 0.4 * ambientHash01(tick * 19 + k * 107 + 95),
+          vy: 0.7 + 0.6 * ambientHash01(tick * 23 + k * 109 + 97),
+          ttl: AMBIENT_SNOW_TTL,
+          life: AMBIENT_SNOW_TTL,
+          size: 2,
+          color: AMBIENT_SNOW_HEX,
+          css: AMBIENT_SNOW_CSS,
+          alpha: 0.95,
+          sway: 0.5,
+          phase: ambientHash01(tick * 29 + k * 113 + 99) * Math.PI * 2,
+          kind: "snow",
+        });
+      }
     }
   }
   while (bed.motes.length > AMBIENT_MOTE_CAP) {

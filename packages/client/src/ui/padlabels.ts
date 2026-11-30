@@ -196,20 +196,36 @@ function buildHudGuard(
     };
     const layoutW = layoutBox.offsetWidth;
     const layoutH = layoutBox.offsetHeight;
-    const cssW =
+    const layoutIsFinite =
       typeof layoutW === "number" &&
       Number.isFinite(layoutW) &&
-      layoutW > 0
-        ? layoutW
-        : (cr.width as number);
-    const cssH =
+      layoutW > 0 &&
       typeof layoutH === "number" &&
       Number.isFinite(layoutH) &&
-      layoutH > 0
-        ? layoutH
-        : (cr.height as number);
-    const rawSx = cssW / canvasW;
-    const rawSy = cssH / canvasH;
+      layoutH > 0;
+    // Overlay sizing (issue #419): stamped overlays carry the logical
+    // box in layout with the scale on the transform, so the bounding
+    // rect already equals the stage box and the scale reads rect over
+    // logical; legacy inset-0 overlays fill the stage in layout, so
+    // the scale reads the layout size (unaffected by transforms).
+    const logicalSized =
+      layoutIsFinite === true &&
+      Math.abs((layoutW as number) - canvasW) <= 1 &&
+      Math.abs((layoutH as number) - canvasH) <= 1;
+    const scaleW =
+      logicalSized === true
+        ? (cr.width as number)
+        : layoutIsFinite === true
+          ? (layoutW as number)
+          : (cr.width as number);
+    const scaleH =
+      logicalSized === true
+        ? (cr.height as number)
+        : layoutIsFinite === true
+          ? (layoutH as number)
+          : (cr.height as number);
+    const rawSx = scaleW / canvasW;
+    const rawSy = scaleH / canvasH;
     const sx = Number.isFinite(rawSx) && rawSx > 0 ? rawSx : 1;
     const sy = Number.isFinite(rawSy) && rawSy > 0 ? rawSy : 1;
     return (bx: number, by: number): boolean => {

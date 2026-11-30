@@ -156,6 +156,30 @@ describe("applyOverlayScale", () => {
     expect(el.style["transformOrigin"]).toBe("0 0");
   });
 
+  it("stamps the logical box so the post-transform bounds equal the stage (issue #419)", () => {
+    const el = fakeEl();
+    applyOverlayScale(el, { width: 1109, height: 624 });
+    expect(el.style["width"]).toBe("640px");
+    expect(el.style["height"]).toBe("360px");
+    // Bounding math: logical box x overlay scale = stage box, so a
+    // getBoundingClientRect probe reads the stage, not an overshoot.
+    const w = Number.parseFloat(String(el.style["width"]));
+    const h = Number.parseFloat(String(el.style["height"]));
+    const { sx, sy } = overlayScaleFor({ width: 1109, height: 624 });
+    expect(w * sx).toBeCloseTo(1109, 6);
+    expect(h * sy).toBeCloseTo(624, 6);
+  });
+
+  it("stamps custom logical dims for non-default bases", () => {
+    const el = fakeEl();
+    applyOverlayScale(el, { width: 1109, height: 624 }, 320, 180);
+    expect(el.style["width"]).toBe("320px");
+    expect(el.style["height"]).toBe("180px");
+    expect(el.style["transform"]).toBe(
+      `scale(${1109 / 320}, ${624 / 180})`,
+    );
+  });
+
   it("no-ops on null or style-less handles", () => {
     expect(() =>
       applyOverlayScale(null, { width: 1109, height: 624 }),

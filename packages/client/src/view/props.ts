@@ -434,6 +434,10 @@ export function paintProp2D(
  * centered icon (weapon glyph per held weapon incl. Hornet, green
  * cross for health, olive grenade for grenades). Every icon pixel
  * sits within half the pad of the pad center by construction.
+ * Detail-gated (issue #419): an explicit `false` paints only the pad
+ * base plus its lit edge (the affordance) and skips the plaque frame
+ * and icon, so far pads stop contributing icon clutter while staying
+ * findable. Defaults to full detail.
  */
 export function paintPickupPixi(
   graphics: PropsPixiGraphics,
@@ -442,6 +446,7 @@ export function paintPickupPixi(
   scale: number,
   kind: unknown,
   weapon: unknown,
+  detail: unknown = true,
 ): void {
   const pad = pickupPaintFor(kind);
   const padW = PICKUP_PAD_W * scale;
@@ -456,6 +461,9 @@ export function paintPickupPixi(
   graphics.fill(0x1f2937);
   graphics.rect(cx - padW / 2, cy + padH / 2 - Math.max(1, 2 * scale), padW, Math.max(1, 2 * scale));
   graphics.fill(pad.edgeHex);
+  if (detail === false) {
+    return;
+  }
   graphics.rect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
   graphics.fill(0x0b1020);
   const key = typeof kind === "string" ? kind.trim().toLowerCase() : "";
@@ -489,7 +497,11 @@ export function paintPickupPixi(
   graphics.fill(0xfde047);
 }
 
-/** Paint one pickup on a 2D canvas (mirrors paintPickupPixi). */
+/**
+ * Paint one pickup on a 2D canvas (mirrors paintPickupPixi, including
+ * the issue #419 detail gate: explicit `false` keeps the pad base
+ * plus edge and skips the plaque frame and icon).
+ */
 export function paintPickup2D(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -497,6 +509,7 @@ export function paintPickup2D(
   scale: number,
   kind: unknown,
   weapon: unknown,
+  detail: unknown = true,
 ): void {
   const pad = pickupPaintFor(kind);
   const padW = PICKUP_PAD_W * scale;
@@ -509,6 +522,9 @@ export function paintPickup2D(
   ctx.fillRect(cx - padW / 2, cy - padH / 2, padW, padH);
   ctx.fillStyle = pad.edgeCss;
   ctx.fillRect(cx - padW / 2, cy + padH / 2 - Math.max(1, 2 * scale), padW, Math.max(1, 2 * scale));
+  if (detail === false) {
+    return;
+  }
   ctx.fillStyle = "#0b1020";
   ctx.fillRect(cx - plaqueW / 2, cy - plaqueH / 2, plaqueW, plaqueH);
   ctx.strokeStyle = "#e2e8f0";

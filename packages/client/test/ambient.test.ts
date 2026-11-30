@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   AMBIENT_BIRD_CAP,
   AMBIENT_MOTE_CAP,
+  AMBIENT_MOTE_MARGIN,
   AMBIENT_SNOW_PER_DRAW,
   AURORA_SHIMMER_AMP,
   AURORA_SHIMMER_BASE,
@@ -20,6 +21,7 @@ import {
   createAmbientBed,
   paintAmbient2D,
   paintAmbientPixi,
+  spawnSpread01,
   updateAmbientBed,
   type AmbientPixiGraphics,
   type AmbientProject,
@@ -296,5 +298,79 @@ describe("ambient determinism and safety", () => {
     expect(() =>
       paintAmbientPixi(g, empty, "kilima", projectFor(0, 0), 640, 360, 0, "high"),
     ).not.toThrow();
+  });
+});
+
+describe("clutter pass density (issue #419)", () => {
+  it("halves kilima dust to 60 live after 120 draws", () => {
+    const bed = stepHigh("kilima", 120);
+    expect(ambientMoteCount(bed)).toBe(60);
+    for (const mote of bed.motes) {
+      expect(mote.kind).toBe("dust");
+    }
+  });
+
+  it("alternates dune shimmer/streak to 110 live after 120 draws", () => {
+    const bed = stepHigh("dune", 120);
+    expect(ambientMoteCount(bed)).toBe(110);
+    const kinds = new Set(bed.motes.map((mote) => mote.kind));
+    expect(kinds.has("shimmer")).toBe(true);
+    expect(kinds.has("streak")).toBe(true);
+  });
+
+  it("halves frostbite snow to 120 live after 120 draws", () => {
+    const bed = stepHigh("frostbite", 120);
+    expect(ambientMoteCount(bed)).toBe(120);
+    for (const mote of bed.motes) {
+      expect(mote.kind).toBe("snow");
+    }
+  });
+
+  it("concentrates fresh spawns near the view center", () => {
+    // One fresh draw per even tick (no aging drift): the triangular
+    // spread lands ~2/3 of spawns in the central half, well above the
+    // uniform 1/2 the old full-width hash averaged.
+    const m = AMBIENT_MOTE_MARGIN;
+    const span = VIEW.viewW + m * 2;
+    let central = 0;
+    let total = 0;
+    for (let tick = 0; tick < 120; tick += 2) {
+      const bed = createAmbientBed();
+      updateAmbientBed(bed, {
+        theme: "kilima",
+        quality: "high",
+        tick,
+        ...VIEW,
+      });
+      for (const mote of bed.motes) {
+        total += 1;
+        const u = (mote.x - (VIEW.camX - VIEW.viewW / 2 - m)) / span;
+        if (u > 0.25 && u < 0.75) {
+          central += 1;
+        }
+      }
+    }
+    expect(total).toBe(60);
+    expect(central).toBeGreaterThan(30);
+  });
+
+  it("weights the spawn spread triangularly around 0.5", () => {
+    const N = 2000;
+    let sum = 0;
+    let mad = 0;
+    for (let i = 0; i < N; i += 1) {
+      const v = spawnSpread01(ambientHash01(i * 3 + 7), ambientHash01(i * 5 + 71));
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+      sum += v;
+      mad += Math.abs(v - 0.5);
+    }
+    // Triangular mean ~= 0.5 with a mean absolute deviation well under
+    // the uniform 0.25.
+    expect(sum / N).toBeGreaterThan(0.45);
+    expect(sum / N).toBeLessThan(0.55);
+    expect(mad / N).toBeLessThan(0.21);
+    expect(spawnSpread01(Number.NaN, 0.5)).toBe(0.5);
+    expect(spawnSpread01(0, 1)).toBe(0.5);
   });
 });

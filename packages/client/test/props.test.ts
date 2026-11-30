@@ -249,3 +249,105 @@ describe("prop art assets", () => {
     expect(pickupPaintFor("grenades").edgeHex).toBe(0xeab308);
   });
 });
+
+describe("pickup detail gate (issue #419)", () => {
+  /** Minimal Pixi graphics recorder (rect/fill plus stroke tracking). */
+  function pixiStub(): {
+    graphics: {
+      rect(x: number, y: number, w: number, h: number): unknown;
+      fill(style: unknown): unknown;
+      circle(x: number, y: number, r: number): unknown;
+      moveTo(x: number, y: number): unknown;
+      lineTo(x: number, y: number): unknown;
+      stroke(style?: unknown): unknown;
+    };
+    rects: number[][];
+    strokes: number;
+  } {
+    const rects: number[][] = [];
+    let strokes = 0;
+    const noop = (): unknown => undefined;
+    return {
+      graphics: {
+        rect: (x: number, y: number, w: number, h: number): unknown => {
+          rects.push([x, y, w, h]);
+          return undefined;
+        },
+        fill: noop,
+        circle: noop,
+        moveTo: noop,
+        lineTo: noop,
+        stroke: (): unknown => {
+          strokes += 1;
+          return undefined;
+        },
+      },
+      rects,
+      get strokes(): number {
+        return strokes;
+      },
+    };
+  }
+
+  it("paints the plaque and icon at full detail on both backends", async () => {
+    const { paintPickup2D, paintPickupPixi } = await import(
+      "../src/view/props"
+    );
+    const scale = 2;
+    const { ctx, rects } = recordingCtx();
+    paintPickup2D(ctx, 500, 300, scale, "health", undefined, true);
+    // Base + edge + plaque + plaque stroke + cross arms.
+    expect(rects).toHaveLength(6);
+    const plaque = rects.find(
+      (r) => r[2] === PLAQUE_W * scale && r[3] === PLAQUE_H * scale,
+    );
+    expect(plaque).toBeDefined();
+    const stub = pixiStub();
+    paintPickupPixi(
+      stub.graphics,
+      500,
+      300,
+      scale,
+      "weapon",
+      "rocket",
+      true,
+    );
+    // Base + edge + plaque rects plus the gun stroke.
+    expect(stub.rects).toHaveLength(3);
+    expect(stub.strokes).toBe(1);
+  });
+
+  it("skips the plaque and icon when detail is false, keeping base and edge", async () => {
+    const { paintPickup2D, paintPickupPixi } = await import(
+      "../src/view/props"
+    );
+    const scale = 2;
+    const { ctx, rects } = recordingCtx();
+    paintPickup2D(ctx, 500, 300, scale, "health", undefined, false);
+    expect(rects).toHaveLength(2);
+    expect(rects[0]?.[2]).toBe(PICKUP_PAD_W * scale);
+    expect(rects[0]?.[3]).toBe(PICKUP_PAD_H * scale);
+    expect(
+      rects.find(
+        (r) => r[2] === PLAQUE_W * scale && r[3] === PLAQUE_H * scale,
+      ),
+    ).toBeUndefined();
+    const stub = pixiStub();
+    paintPickupPixi(stub.graphics, 500, 300, scale, "weapon", "rocket", false);
+    expect(stub.rects).toHaveLength(2);
+    expect(stub.strokes).toBe(0);
+    expect(
+      stub.rects.find(
+        (r) => r[2] === PLAQUE_W * scale && r[3] === PLAQUE_H * scale,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("defaults to full detail when the flag is absent", async () => {
+    const { paintPickup2D } = await import("../src/view/props");
+    const { ctx, rects } = recordingCtx();
+    paintPickup2D(ctx, 500, 300, 2, "grenades", undefined);
+    // Base + edge + plaque + plaque stroke (grenade arcs are strokes).
+    expect(rects.length).toBeGreaterThan(2);
+  });
+});

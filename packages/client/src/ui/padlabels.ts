@@ -7,7 +7,12 @@
 // never throws.
 
 import { projectCamera, type Camera } from "../renderer/camera";
-import { pickupPaintFor, weaponPlaqueFor } from "../view/props";
+import {
+  pickupToneFor,
+  pickupTonePaintFor,
+  weaponPlaqueFor,
+  type PickupTone,
+} from "../view/props";
 import { pickupIconSrcFor, weaponIconSmallSrcFor } from "./icons";
 
 /**
@@ -429,14 +434,17 @@ export function isHeldWeaponPad(
 
 /**
  * One DOM-visible pad label (issue #401): the source pickup, its
- * projected anchor, the focus distance that ordered it, and the
- * label text the overlay paints. Pure data, no DOM.
+ * projected anchor, the focus distance that ordered it, the
+ * label text the overlay paints, and the upgrade tone against the
+ * held weapon (issue #420: gold upgrade, slate worse, same neutral).
+ * Pure data, no DOM.
  */
 export interface VisiblePadlabel {
   pickup: PadlabelPickup;
   point: { x: number; y: number };
   dist: number;
   text: string;
+  tone: PickupTone;
 }
 
 /** Inputs for the shared pad-label selector (issue #401). The
@@ -576,7 +584,17 @@ export function selectVisiblePadlabels(
         } catch {
           text = "";
         }
-        return { ...candidate, text };
+        let tone: PickupTone = "same";
+        try {
+          tone = pickupToneFor(
+            candidate.pickup.kind,
+            candidate.pickup.weapon,
+            opts?.heldWeapon,
+          );
+        } catch {
+          // Hostile kinds: the neutral tone stands.
+        }
+        return { ...candidate, text, tone };
       });
   } catch {
     return [];
@@ -679,14 +697,16 @@ function setDisplay(el: unknown, display: string): void {
 
 /**
  * Paint a label's accent rail from its pickup kind (HU-13): health
- * reads green, grenades amber, weapon/fuel pads cyan. The accent lands
- * as an inset underline plus a data-accent mirror for probes.
+ * reads green, grenades amber, weapon/fuel pads cyan — upgraded by
+ * the issue #420 tone (gold for an upgrade, slate when worse) so the
+ * comparison reads from colour, never text. The accent lands as an
+ * inset underline plus a data-accent mirror for probes.
  * Change-guarded so the every-frame reconcile stays cheap; never throws.
  */
-function paintLabelAccent(el: unknown, kind: unknown): void {
+function paintLabelAccent(el: unknown, kind: unknown, tone: unknown = "same"): void {
   let edge = "#22d3ee";
   try {
-    edge = pickupPaintFor(kind).edgeCss;
+    edge = pickupTonePaintFor(kind, tone).edgeCss;
   } catch {
     // Hostile kinds: the cyan fallback stands.
   }
@@ -988,7 +1008,7 @@ export function updatePadlabels(
     heldWeapon: frame.heldWeapon,
     hiddenAt: hudGuard,
   });
-  for (const { pickup, point, dist } of winners) {
+  for (const { pickup, point, dist, tone } of winners) {
     const key = String(pickup.id);
     if (seen.has(key)) {
       continue;
@@ -1029,7 +1049,10 @@ export function updatePadlabels(
       writeText(node, wantText);
     }
     syncPadIcon(node, pickup.kind, pickup.weapon);
-    paintLabelAccent(node, pickup.kind);
+    paintLabelAccent(node, pickup.kind, tone);
+    if (readAttr(node, "data-tone") !== tone) {
+      writeAttr(node, "data-tone", tone);
+    }
     paintLabelDistance(node, dist);
     placeLabel(node, point.x, point.y);
     setDisplay(node, "");

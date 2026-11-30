@@ -13,9 +13,12 @@ import {
   WEAPON_SPRITE_FILES,
   WEAPON_SPRITE_KEYS,
   normalizeWeaponId,
+  weaponDpsFor,
   weaponMuzzle,
+  weaponRangeFor,
   weaponSpriteFile,
   weaponSpriteKey,
+  weaponUpgradeFor,
 } from "../src/render/weapons";
 import { soldierWeaponLength } from "../src/render/soldier";
 import { WEAPON_DEFS } from "../src/view/soldier";
@@ -120,6 +123,44 @@ describe("weapon muzzle offsets", () => {
       expect(WEAPON_MUZZLES[id]?.x).toBe(soldierWeaponLength(id));
       expect(WEAPON_MUZZLES[id]?.y).toBe(0);
     }
+  });
+});
+
+describe("weapon upgrade comparison (issue #420)", () => {
+  it("ranks sustained DPS off the stat table (damage x pellets / cooldown)", () => {
+    // Pistol 20x1/14, SMG 11x1/5, rifle 17x1/7, shotgun 9x8/30.
+    expect(weaponDpsFor("pistol")).toBeCloseTo((20 * 60) / 14, 5);
+    expect(weaponDpsFor("smg")).toBeCloseTo((11 * 60) / 5, 5);
+    expect(weaponDpsFor("rifle")).toBeCloseTo((17 * 60) / 7, 5);
+    expect(weaponDpsFor("shotgun")).toBeCloseTo((9 * 8 * 60) / 30, 5);
+    expect(weaponDpsFor("sniper")).toBeCloseTo(95, 5);
+    expect(weaponDpsFor("railgun")).toBe(weaponDpsFor("pistol"));
+    expect(weaponDpsFor(null)).toBe(weaponDpsFor("pistol"));
+  });
+
+  it("reads effective range off the stat table", () => {
+    expect(weaponRangeFor("sniper")).toBe(WEAPONS["sniper"].range);
+    expect(weaponRangeFor("pistol")).toBe(WEAPONS["pistol"].range);
+    expect(weaponRangeFor("Hornet")).toBe(weaponRangeFor("smg"));
+    expect(weaponRangeFor("bogus")).toBe(weaponRangeFor("pistol"));
+  });
+
+  it("marks a better pad an upgrade and a worse pad worse", () => {
+    // Held pistol vs sniper pad: worse DPS and range either way.
+    expect(weaponUpgradeFor("pistol", "sniper")).toBe("upgrade");
+    expect(weaponUpgradeFor("sniper", "pistol")).toBe("worse");
+    // Shotgun over rifle loses on both axes (144 < 145.7 DPS, 560 range).
+    expect(weaponUpgradeFor("rifle", "shotgun")).toBe("worse");
+    expect(weaponUpgradeFor("pistol", "shotgun")).toBe("upgrade");
+  });
+
+  it("reads same-weapon and Hornet alias holdings as same", () => {
+    for (const id of WEAPON_IDS) {
+      expect(weaponUpgradeFor(id, id)).toBe("same");
+    }
+    expect(weaponUpgradeFor("smg", "hornet")).toBe("same");
+    expect(weaponUpgradeFor("hornet", "smg")).toBe("same");
+    expect(weaponUpgradeFor("railgun", "pistol")).toBe("same");
   });
 });
 

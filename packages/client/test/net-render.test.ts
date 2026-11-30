@@ -159,9 +159,21 @@ describe("renderOnlineSnapshot", () => {
     expect(drawn).toHaveLength(1);
     expect(state.tick).toBe(7);
     expect(state.players).toHaveLength(2);
-    // Server roster nametags: Bob renders Bob for Alice.
-    const tags = nametagBox.children.map((kid) => kid.textContent).sort();
+    // Server roster nametags: Bob renders Bob for Alice. The
+    // self ground bracket (issue #418) carries no text, so only
+    // `.nametag` nodes read here; the marker asserts separately.
+    const tags = nametagBox.children
+      .filter((kid) =>
+        (kid.getAttribute("class") ?? "").split(" ").includes("nametag"),
+      )
+      .map((kid) => kid.textContent)
+      .sort();
     expect(tags).toEqual(["Alice", "Bob"]);
+    const marker = nametagBox.children.find(
+      (kid) => kid.getAttribute("data-player") === "self-ground-0",
+    );
+    expect(marker?.getAttribute("class")).toBe("self-marker");
+    expect(marker?.getAttribute("data-self")).toBe("true");
   });
 
   it("queues the identical offline `Bob ▸ Alice` killfeed line", () => {

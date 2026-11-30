@@ -619,6 +619,23 @@
           0 0 6px rgba(0, 229, 255, 0.9),
           var(--shadow-text);
       }
+      /* Self marker base (issue #418): the local head tag trails a
+        chevron tail, and the feet-anchored ground bracket rides the
+        same overlay band (above terrain, clamped to the edge). Plate,
+        rail, and team colour ride chrome.css/hud.css; the binder only
+        positions and paints currentColor. */
+      .nametag.self::after {
+        content: "\25BC";
+        margin-left: 4px;
+        font-size: 9px;
+      }
+      .self-marker {
+        position: absolute;
+        transform: translate(-50%, 0);
+        width: 22px;
+        height: 8px;
+        pointer-events: none;
+      }
       #padlabels {
         position: absolute;
         inset: 0;
@@ -786,15 +803,26 @@
       #crosshair.scoped {
         display: none;
       }
+      /* Upper-third respawn card (issue #418): flex-start plus top
+        padding parks the compact card near the top (~y 56-150 at a
+        624px stage) so the spawn point at the screen centre stays
+        visible through RESPAWN. */
       #respawn {
         position: absolute;
         inset: 0;
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         justify-content: center;
+        padding-top: 9%;
         font-size: 20px;
         color: var(--color-text);
         text-shadow: 0 1px 4px #000;
+        pointer-events: none;
+      }
+      #stage #respawn-card,
+      #respawn-card {
+        max-width: 300px;
+        padding: 12px 20px;
         pointer-events: none;
       }
       #end-screen {

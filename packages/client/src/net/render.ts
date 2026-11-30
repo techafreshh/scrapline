@@ -299,11 +299,13 @@ export function renderOnlineSnapshot(frame: OnlineRenderFrame): {
           y: p.y,
           alive: p.alive ?? true,
           crouching: p.crouching ?? false,
+          protected: p.protected === true,
         })),
         camera,
         canvasW: frame.canvasW,
         canvasH: frame.canvasH,
         show: frame.showNametags ?? true,
+        localId: frame.localId ?? rows[0]?.id ?? 0,
         names: roster.map((row) => ({ id: row.id, name: row.name })),
       };
       updateNametags(frame.nametags, overlay);

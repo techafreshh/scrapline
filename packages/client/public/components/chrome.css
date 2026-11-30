@@ -570,6 +570,33 @@ button[data-map][aria-pressed="true"] {
 .hud-module {
   image-rendering: pixelated;
 }
+/* HUD cluster plates (issue #424): the four mid-match modules ride
+  the sliced panel plates as 9-slice frames (slice 12, a multiple of
+  4) with round repeat and pixelated rendering, mirroring the
+  .sl-panel idiom. Round tiles the edge segments instead of smearing
+  them so the 2px bevel survives on tall killfeed stacks. The centre
+  stays the token fill (no fill keyword); boxes, borders, padding,
+  and the #380 geometry floors stay owned by hud.css. */
+#stage #hud-status.hud-module,
+#hud-status.hud-module,
+#stage #hud-center.hud-module,
+#hud-center.hud-module,
+#stage #killfeed.hud-module,
+#killfeed.hud-module {
+  border-image-source: url("../assets/atlas/ui/panel.png");
+  border-image-slice: 12;
+  border-image-width: 12px;
+  border-image-repeat: round;
+  image-rendering: pixelated;
+}
+#stage #ammo-module.hud-module,
+#ammo-module.hud-module {
+  border-image-source: url("../assets/atlas/ui/panel.inset.png");
+  border-image-slice: 12;
+  border-image-width: 12px;
+  border-image-repeat: round;
+  image-rendering: pixelated;
+}
 /* Screens restyle plates (issue #350, SC-01..SC-11): every overlay
   and boot surface rides the sliced chrome kit — panels, bars,
   sliders, toggles, keycaps, rows, and banner art. Boxes and rhythm

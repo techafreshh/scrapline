@@ -811,6 +811,29 @@ async function run() {
       assert(wideChrome.length === 0, `${viewport.label}: wide chrome backgrounds on ${wideChrome.join(",")}`);
       note(`${viewport.label} wide-chrome:ok`);
 
+      // HUD stretch leg (issue #424): no element with a ui/*.png
+      // background may stretch it with `background-size: 100% 100%`.
+      // The old bug stamped the 256px bevelled plate inline onto each
+      // HUD module, halving the vertical bevel and skewing the rivets;
+      // the frames now ride CSS 9-slice `border-image` instead.
+      const stretchedPlates = await page.evaluate(() => {
+        const bad = [];
+        for (const el of document.querySelectorAll("*")) {
+          const style = getComputedStyle(el);
+          if (
+            style.backgroundImage !== null &&
+            style.backgroundImage !== "none" &&
+            /atlas\/ui|assets\/ui/.test(style.backgroundImage) &&
+            style.backgroundSize === "100% 100%"
+          ) {
+            bad.push(el.id || el.className || el.tagName);
+          }
+        }
+        return bad;
+      });
+      assert(stretchedPlates.length === 0, `${viewport.label}: stretched ui/ plates on ${stretchedPlates.join(",")}`);
+      note(`${viewport.label} no-stretch:ok`);
+
       // HUD container leg (issue #359): the full-width strip and the
       // menu root never carry a chrome background themselves. Module
       // and card plates (`.hud-module`, `.sl-panel`, carousel cards,

@@ -13,11 +13,13 @@ and `LICENSES.md` gains no rows (all four packs were already listed).
 
 ## Captures (1280x720, live fire + jetpack burn)
 
+The three PNGs below were regenerated under #434; the probe cells match [world-art-434.md](./world-art-434.md) and supersede the original #425 capture values.
+
 | theme | capture | probes at capture |
 |---|---|---|
-| kilima | [`world-art-425-kilima-1280x720.png`](./world-art-425-kilima-1280x720.png) | decor=112, particles=290, tracers=2, baked=true, bounce=true, equip=soldier+adventurer, fps=32.8 |
-| dune | [`world-art-425-dune-1280x720.png`](./world-art-425-dune-1280x720.png) | decor=182, particles=200, tracers=1, baked=true, bounce=true, equip=soldier+adventurer, fps=31.4 |
-| frostbite | [`world-art-425-frostbite-1280x720.png`](./world-art-425-frostbite-1280x720.png) | decor=184, particles=265, tracers=2, baked=true, bounce=true, equip=soldier+adventurer, fps=32.5 |
+| kilima | [`world-art-425-kilima-1280x720.png`](./world-art-425-kilima-1280x720.png) | decor=122, particles=235, baked=true, bounce=true, fps=38 |
+| dune | [`world-art-425-dune-1280x720.png`](./world-art-425-dune-1280x720.png) | decor=151, particles=200, baked=true, bounce=true, fps=34.7 |
+| frostbite | [`world-art-425-frostbite-1280x720.png`](./world-art-425-frostbite-1280x720.png) | decor=127, particles=260, baked=true, bounce=true, fps=33.5 |
 
 Cumulative emitter counts at capture prove the full combat loop fired on
 every theme (kilima muzzle=50/impact=53, dune 60/53, frostbite 60/46),

@@ -21,7 +21,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 324px) minmax(0, 1fr);
   gap: var(--spacing-24);
   align-items: start;
   justify-content: start;
@@ -37,19 +37,19 @@
   gap: var(--spacing-12);
   box-sizing: border-box;
   width: 100%;
-  max-width: 320px;
+  max-width: 324px;
   min-width: 0;
   min-height: 0;
   max-height: 100%;
   overflow-y: auto;
   padding: var(--spacing-12);
   /* Slim overlay frame (issue #416): the shared 12px 9-slice panel
-    frame plus the stable 10px groove reserved 34px of the 320px
+    frame plus the stable 10px groove reserved 34px of the 324px
     column, leaving 286px for content with no hint of the buttons
     below the fold. The column keeps the panel art at a 4px slice
     width and floats the thin overlay thumb (chrome.css) instead of
     reserving the groove, so the reserved chrome lands at 8px and
-    content returns to 312px. Token variables only. */
+    content returns to 316px. Token variables only. */
   border-width: 4px;
   border-image-width: 4px;
 }
@@ -95,7 +95,7 @@
 #stage #menu .menu-cta,
 .menu-cta {
   align-self: stretch;
-  min-height: 64px;
+  min-height: 116px;
   background: var(--accent);
   color: var(--color-bg);
   border-color: var(--accent);
@@ -122,21 +122,36 @@
 .menu-cta:focus-visible {
   border-image-slice: 12;
 }
-/* Art A9 CTA fit (issue #381): the 320px column leaves a 272px CTA
-  box, so the side padding drops to one spacing unit and the summary
+/* Art A9 CTA fit (issue #381) plus inner-box fit (issue #440): the 324px
+  column leaves a 236px CTA inner box after the 4px frame, the column
+  padding, the 4px button margins, and the 12px button frame plus padding,
+  so the side padding drops to one spacing unit and the summary
   chip steps to 11px with no tracking — the 38-char default summary
   then absorbs into the padding instead of flagging scroll overflow.
-  Token variables only. */
+  The 116px CTA floor keeps the 26px label plus the chip inside the
+  inner box with no bevel overlap. Token variables only. */
 #stage #menu #quick-play,
 #quick-play {
   padding-left: var(--spacing-12);
   padding-right: var(--spacing-12);
+  margin-left: var(--spacing-4);
+  margin-right: var(--spacing-4);
 }
 #stage #menu #quick-play-chip,
 #quick-play-chip {
   font-size: 11px;
   letter-spacing: 0;
   padding: 3px var(--spacing-8);
+  flex-shrink: 0;
+}
+/* Menu column children never shrink (issue #440): the flex column
+  below ~700px scrolls instead of compressing the CTA stack, so the
+  26px CTA label plus the chip keep their 116px box and the six
+  secondaries keep their 44px floors with no bevel overlap. Token
+  variables only; stacking stays owned by layers.css. */
+#stage #menu .menu-column > *,
+.menu-column > * {
+  flex-shrink: 0;
 }
 /* Menu secondary buttons (issue #359): layout and ink only. The
   9-slice frame comes from button.css/chrome.css (`border-image`);
@@ -148,6 +163,8 @@
   min-height: 44px;
   margin-left: var(--spacing-12);
   margin-right: var(--spacing-12);
+  padding-top: var(--spacing-4);
+  padding-bottom: var(--spacing-4);
   font-size: var(--font-body);
   color: var(--color-text);
   white-space: nowrap;
@@ -305,31 +322,63 @@
   margin: 0;
   padding: var(--spacing-4) var(--spacing-12);
 }
-/* Profile row wrap (issue #359): the avatar, pilot/colour fields,
-  and badge wrap inside the 320px column instead of clipping `Color`
-  at 1280x720. Token variables only; boxes stay owned here while the
-  field bevels stay in chrome.css. */
+/* Profile row baseline grid (issues #359, #440): the avatar, pilot/colour fields,
+  and badge sit on one grid baseline instead of three flex baselines. The avatar
+  and badge span both rows while Pilot/Color labels share column two and the
+  two fields share column three, so each row centres on the same grid lines
+  and the two-row height (~90px) leaves the 720p CTA stack room. Token
+  variables only; boxes stay owned here while the field bevels stay in
+  chrome.css. */
 #stage #menu #profile-row,
 #profile-row {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  column-gap: var(--spacing-8);
   max-width: 100%;
   row-gap: var(--spacing-8);
 }
+#stage #menu #profile-avatar,
+#profile-avatar {
+  grid-row: 1 / 3;
+  grid-column: 1;
+  align-self: center;
+}
+#stage #menu #profile-row label[for="profile-name"],
+#profile-row label[for="profile-name"] {
+  grid-row: 1;
+  grid-column: 2;
+}
+#stage #menu #profile-row label[for="profile-palette"],
+#profile-row label[for="profile-palette"] {
+  grid-row: 2;
+  grid-column: 2;
+}
 #stage #menu #profile-name,
 #profile-name {
-  flex: 1 1 120px;
+  grid-row: 1;
+  grid-column: 3;
   min-width: 0;
+  width: 100%;
   max-width: 100%;
 }
 #stage #menu #profile-palette,
 #profile-palette {
-  flex: 0 1 auto;
+  grid-row: 2;
+  grid-column: 3;
   min-width: 0;
+  width: 100%;
   max-width: 100%;
+}
+#stage #menu #profile-badge,
+#profile-badge {
+  grid-row: 1 / 3;
+  grid-column: 4;
+  align-self: center;
 }
 /* Compact short viewports (issue #359): at 1280x720 the wrapped
   profile row plus the CTA stack must fit without scrolling the
-  title out of view. Token variables only; the 56px CTA floor and
+  title out of view. Token variables only; the 116px CTA box (past the 56px floor) and
   the 8px gap floors from the layout/CTA contracts still hold. */
 @media (max-height: 800px) {
   #stage #menu .menu-grid,
@@ -343,7 +392,7 @@
   }
   #stage #menu .menu-cta,
   .menu-cta {
-    min-height: 56px;
+    min-height: 116px;
   }
   #stage #menu #profile-row,
   #profile-row {

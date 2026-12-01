@@ -768,9 +768,10 @@ input[type="range"]::-moz-range-thumb {
   box-sizing: border-box;
   border: 8px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.inset.png");
-  border-image-slice: 8 fill;
+  border-image-slice: 8;
   border-image-width: 8px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
   color: var(--color-cyan);
 }

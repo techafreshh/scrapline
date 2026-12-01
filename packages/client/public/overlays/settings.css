@@ -64,7 +64,7 @@
 #stage #settings .setting-row input[type="range"],
 #settings .setting-row input[type="range"] {
   flex: 0 0 auto;
-  width: 200px;
+  width: 184px;
   margin: 0;
 }
 #stage #settings .sl-toggle-btn,

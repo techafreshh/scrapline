@@ -165,6 +165,7 @@
   box-sizing: border-box;
   width: 48px;
   height: 24px;
+  margin-top: 4px;
   background-color: transparent;
   background-image: url("../assets/atlas/ui/slider.thumb.png");
   background-size: 48px 24px;
@@ -193,6 +194,7 @@
   1x art scales to whole-pixel boxes). */
 #stage .sl-toggle,
 .sl-toggle {
+  flex: 0 0 auto;
   box-sizing: border-box;
   width: 58px;
   height: 28px;
@@ -463,9 +465,10 @@ button[data-map][aria-pressed="true"] {
 #toast {
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
 }
 #stage #toast:empty,
@@ -532,9 +535,10 @@ button[data-map][aria-pressed="true"] {
 #end-screen .sl-panel {
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.hazard.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
 }
 #stage #end-standings,
 #end-standings,
@@ -542,9 +546,10 @@ button[data-map][aria-pressed="true"] {
 .locker-grid {
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.inset.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
 }
 #stage #settings .sl-panel,
@@ -553,9 +558,10 @@ button[data-map][aria-pressed="true"] {
 #setup .sl-panel {
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.elevated.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
 }
 #stage #end-screen #end-winner,
 #end-screen #end-winner {
@@ -672,6 +678,16 @@ input[type="range"] {
 }
 #stage input[type="range"]::-moz-range-track,
 input[type="range"]::-moz-range-track {
+  height: 32px;
+  background-color: var(--color-track);
+  background-image: url("../assets/atlas/ui/slider.track.png");
+  background-size: 184px 32px;
+  background-position: left center;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+#stage input[type="range"]::-webkit-slider-runnable-track,
+input[type="range"]::-webkit-slider-runnable-track {
   height: 32px;
   background-color: var(--color-track);
   background-image: url("../assets/atlas/ui/slider.track.png");
@@ -918,18 +934,20 @@ input[type="range"]::-moz-range-thumb {
 #net-status .net-card {
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.elevated.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
 }
 #stage #net-status .net-well,
 #net-status .net-well {
   border: 8px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.inset.png");
-  border-image-slice: 8 fill;
+  border-image-slice: 8;
   border-image-width: 8px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
 }
 #stage #net-status .net-track,
@@ -1131,9 +1149,10 @@ input[type="range"]::-moz-range-thumb {
   text-shadow: var(--shadow-text);
   border: 12px solid var(--color-edge);
   border-image-source: url("../assets/atlas/ui/panel.hazard.png");
-  border-image-slice: 12 fill;
+  border-image-slice: 12;
   border-image-width: 12px;
   border-image-repeat: stretch;
+  background-color: var(--color-panel);
   image-rendering: pixelated;
   pointer-events: none;
 }

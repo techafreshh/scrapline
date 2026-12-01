@@ -227,12 +227,16 @@ test("repo ships zero *.png/*.jpg images (benchmark/capture refs excepted)", () 
   // live under docs/benchmark/ui-v8/ as benchmark evidence alongside
   // the themes/ captures.
   const uiV8Root = path.join("docs", "benchmark", "ui-v8") + path.sep;
+  // UI v9 regression exception (#438, issue #439): the panel-checkerboard
+  // evidence lives under docs/benchmark/ui-v9/ beside the ui-v8 set.
+  const uiV9Root = path.join("docs", "benchmark", "ui-v9") + path.sep;
   const isBenchmarkRef = (rel) =>
     rel.toLowerCase().endsWith(".png") &&
     (rel === path.join("docs", "benchmark", path.basename(rel)) ||
       rel ===
         path.join("docs", "benchmark", "themes", path.basename(rel)) ||
-      rel.startsWith(uiV8Root));
+      rel.startsWith(uiV8Root) ||
+      rel.startsWith(uiV9Root));
   const isSpriteCapture = (rel) =>
     rel.toLowerCase().endsWith(".png") && rel.startsWith(capturesRoot);
   const isSliceInput = (rel) =>

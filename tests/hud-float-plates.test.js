@@ -125,11 +125,12 @@ test("kill-feed rows ride the row band; own rows swap to the selected band", () 
 
 test("toast stack takes the panel frame with an :empty guard", () => {
   const source = css();
-  const bodies = ruleBodies(source, "#toast");
+  const bodies = ruleBodies(source, "#toast").filter((body) => body.includes("panel.png"));
   assert.ok(bodies.length >= 1, "chrome.css must plate #toast");
   const merged = bodies.join("\n");
   assert.match(merged, /url\("\.\.\/assets\/atlas\/ui\/panel\.png"\)/, "toast stack must ride ui/panel.png");
-  assert.match(merged, /border-image-slice\s*:\s*12\s+fill/, "toast stack slice must be 12 fill");
+  assert.match(merged, /border-image-slice\s*:\s*12(?!\s*\d)/, "toast stack slice must be 12");
+  assert.doesNotMatch(merged, /border-image-slice[^;]*fill/, "toast stack must not fill the centre");
   assert.match(merged, /border-image-width\s*:\s*12px/, "toast stack width must be 12px");
   assert.match(merged, /border-image-repeat\s*:\s*stretch/, "toast stack repeat must be stretch");
   // The idle container (zero entries) must stay invisible: no stray

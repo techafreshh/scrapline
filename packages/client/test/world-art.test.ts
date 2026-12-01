@@ -45,6 +45,7 @@ import {
   decorSignature,
   publishBakeProbes,
   staticLayerCacheKey,
+  staticLayerSourcesReady,
   staticTileSignature,
   syncBakedStaticLayer,
   syncBounceSprites,
@@ -316,9 +317,31 @@ describe("static-layer bake model", () => {
     expect(() => publishBakeProbes(true, false, "static:kilima")).not.toThrow();
     expect(() => publishBakeProbes(false, false, "")).not.toThrow();
   });
+
+  it("gates the bake on decoded sources (issue #434)", () => {
+    // Headless: no document images exist, so readiness reads false and
+    // the bake never locks in a half-decoded sprite.
+    expect(staticLayerSourcesReady("kilima", null, 40, 20, [])).toBe(false);
+    expect(staticLayerSourcesReady("kilima", null, 0, 0, [])).toBe(false);
+    expect(staticLayerSourcesReady("bogus", null, 40, 20, null as never)).toBe(false);
+  });
 });
 
 describe("dressing density with the new art", () => {
+  it("plants foliage greens as the clear majority (issue #434)", () => {
+    const greens = new Set(["grass-tuft", "foliage", "vines"]);
+    for (const theme of ["kilima", "dune", "frostbite"] as const) {
+      for (const seed of [123, 0, 1, 999]) {
+        const decors = decorationsForMapSeeded(theme, seed);
+        const greenCount = decors.filter((d) => greens.has(d.kind)).length;
+        expect(
+          greenCount,
+          `${theme} seed=${seed} greens ${greenCount}/${decors.length}`,
+        ).toBeGreaterThan(decors.length / 2);
+      }
+    }
+  });
+
   it("keeps 100+ decorations per screen on every theme", () => {
     for (const theme of ["kilima", "dune", "frostbite"] as const) {
       for (const seed of [123, 0, 1, 999]) {

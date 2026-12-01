@@ -98,4 +98,41 @@ describe("map auto-spawn", () => {
     expect(world.pickups.length).toBe(0);
     expect(world.props.length).toBe(0);
   });
+
+  it("every spawned prop rests on a surface (issue #434)", () => {
+    expect(mapNames.length).toBeGreaterThan(0);
+    for (const name of mapNames) {
+      const rows = rowsOf(name);
+      const world = new World({ seed: 7, map: rows });
+      expect(world.props.length).toBeGreaterThanOrEqual(2);
+      for (const prop of world.props) {
+        const bottom = prop.y + prop.h;
+        const tx0 = Math.floor(prop.x / 32);
+        const tx1 = Math.floor((prop.x + prop.w - 1) / 32);
+        const ty0 = Math.floor(prop.y / 32);
+        const ty1 = Math.floor((prop.y + prop.h - 1) / 32);
+        for (let ty = ty0; ty <= ty1; ty += 1) {
+          for (let tx = tx0; tx <= tx1; tx += 1) {
+            expect(
+              world.tileMap.isSolidTile(tx, ty),
+              `${name} ${prop.kind}@${prop.x},${prop.y} overlaps solid`,
+            ).toBe(false);
+          }
+        }
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          let gap = Infinity;
+          for (let ty = Math.floor(bottom / 32); ty < world.tileMap.heightTiles; ty += 1) {
+            if (world.tileMap.isSolidTile(tx, ty)) {
+              gap = ty * 32 - bottom;
+              break;
+            }
+          }
+          expect(
+            gap,
+            `${name} ${prop.kind}@${prop.x},${prop.y} floats (gap ${gap})`,
+          ).toBeLessThanOrEqual(8);
+        }
+      }
+    }
+  });
 });

@@ -125,20 +125,19 @@ describe("map decorations", () => {
 
   it("scatter output is sorted by (kind, x, y) with per-map kind pools", () => {
     expect(scatterKindsFor("kilima")).toEqual([
-      "grass-tuft",
-      "rock",
-      "valve",
-      "antenna",
-      "foliage",
-      "vines",
+      "grass-tuft", "foliage", "vines", "foliage", "vines",
+      "grass-tuft", "foliage", "rock", "vines", "valve",
+      "grass-tuft", "antenna", "foliage", "vines",
     ]);
-    expect(scatterKindsFor("dune")).toEqual(["rock", "valve", "antenna", "foliage", "vines"]);
+    expect(scatterKindsFor("dune")).toEqual([
+      "grass-tuft", "foliage", "vines", "foliage", "rock",
+      "vines", "grass-tuft", "valve", "foliage", "antenna",
+      "vines", "foliage",
+    ]);
     expect(scatterKindsFor("frostbite")).toEqual([
-      "rock",
-      "valve",
-      "antenna",
-      "foliage",
-      "vines",
+      "grass-tuft", "foliage", "vines", "foliage", "rock",
+      "vines", "grass-tuft", "valve", "foliage", "antenna",
+      "vines", "foliage",
     ]);
     expect(scatterKindsFor("bogus")).toEqual(scatterKindsFor("kilima"));
     for (const key of Object.keys(mapModules).sort()) {
@@ -213,6 +212,49 @@ describe("map decorations", () => {
           intersectsSolid(decor, (tx, ty) => symbols.map.isSolidTile(tx, ty)),
           `${base}:${decor.kind} overlaps solid`,
         ).toBe(false);
+      }
+    }
+  });
+
+  it("every static and scattered rect rests on a surface (issue #434)", () => {
+    const GREENS = new Set(["grass-tuft", "foliage", "vines"]);
+    for (const key of Object.keys(mapModules).sort()) {
+      const base = key.split("/").pop()?.replace(/\.txt$/, "") ?? "";
+      const rows = rowsOf(key);
+      const symbols = parseMapSymbols(rows);
+      const isSolid = (tx: number, ty: number): boolean => symbols.map.isSolidTile(tx, ty);
+      const checkRested = (decor: Decoration, label: string): void => {
+        const bottom = decor.y + decor.h;
+        const tx0 = Math.floor(decor.x / TILE_SIZE);
+        const tx1 = Math.floor((decor.x + decor.w - 1) / TILE_SIZE);
+        // The bottom edge sits within 8px of a solid tile top in every
+        // column the rect spans (flush for surface-snapped dressing).
+        for (let tx = tx0; tx <= tx1; tx += 1) {
+          let gap = Infinity;
+          for (let ty = Math.floor(bottom / TILE_SIZE); ty < symbols.map.heightTiles; ty += 1) {
+            if (isSolid(tx, ty)) {
+              gap = ty * TILE_SIZE - bottom;
+              break;
+            }
+          }
+          expect(gap, `${base}:${label} ${decor.kind}@${decor.x},${decor.y} floats (gap ${gap})`).toBeLessThanOrEqual(8);
+        }
+      };
+      for (const decor of BY_MAP[base] as Decoration[]) {
+        checkRested(decor, "static");
+      }
+      for (const seed of [123, 0, 999]) {
+        const scatter = generateScatterDecorations(base, rows, seed);
+        let greens = 0;
+        for (const decor of scatter) {
+          checkRested(decor, `seed=${seed}`);
+          if (GREENS.has(decor.kind)) {
+            greens += 1;
+          }
+        }
+        // Foliage density (issue #434): greens are the clear majority of
+        // the scatter so tiers read as dressed, not dotted.
+        expect(greens, `${base} seed=${seed} greens ${greens}/${scatter.length}`).toBeGreaterThan(scatter.length / 2);
       }
     }
   });

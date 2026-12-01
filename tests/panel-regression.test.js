@@ -124,6 +124,15 @@ test("WebKit slider track mirrors the moz track at 1x art geometry", () => {
   assert.match(thumbs, /width\s*:\s*48px/, "WebKit thumb must stay 48px wide");
   assert.match(thumbs, /height\s*:\s*24px/, "WebKit thumb must stay 24px tall");
   assert.match(thumbs, /margin-top\s*:\s*4px/, "WebKit thumb must centre with a 4px top offset");
+  // Generic thumb keeps future range inputs off the native WebKit thumb.
+  const genericThumbs = ruleBodies(source, 'input[type="range"]::-webkit-slider-thumb').join("\n");
+  assert.ok(genericThumbs.length >= 1, "chrome.css must carry a generic ::-webkit-slider-thumb rule");
+  assert.match(genericThumbs, /slider\.thumb\.png/, "generic WebKit thumb must ride slider.thumb.png");
+  assert.match(genericThumbs, /width\s*:\s*48px/, "generic WebKit thumb must stay 48px wide");
+  assert.match(genericThumbs, /height\s*:\s*24px/, "generic WebKit thumb must stay 24px tall");
+  assert.match(genericThumbs, /margin-top\s*:\s*4px/, "generic WebKit thumb must centre with a 4px top offset");
+  assert.match(genericThumbs, /appearance\s*:\s*none/, "generic WebKit thumb must kill the native appearance");
+  assert.match(genericThumbs, /image-rendering\s*:\s*pixelated/, "generic WebKit thumb must stay pixelated");
 });
 
 test("toggle plate locks to the 2:1 art box and never stretches", () => {

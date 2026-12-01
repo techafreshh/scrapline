@@ -2655,6 +2655,15 @@ function paintFramePixi(
     lineTo(x: number, y: number): unknown;
     stroke(style?: { width?: number; color?: number; alpha?: number; cap?: "butt" | "round" | "square" }): unknown;
   },
+  back: {
+    clear(): unknown;
+    rect(x: number, y: number, w: number, h: number): unknown;
+    fill(style: number | { color?: number; alpha?: number }): unknown;
+    circle(x: number, y: number, r: number): unknown;
+    moveTo(x: number, y: number): unknown;
+    lineTo(x: number, y: number): unknown;
+    stroke(style?: { width?: number; color?: number; alpha?: number; cap?: "butt" | "round" | "square" }): unknown;
+  },
   frame: Frame,
   cam: Camera,
   layers: LayerCounts,
@@ -2715,20 +2724,25 @@ function paintFramePixi(
     projectCamera(cam, canvasWidth, canvasHeight, x, y);
   const tileSize = TILE_SIZE * cam.scale;
   const activeTheme = theme ?? resolveTileTheme();
+  // Layered Pixi nodes (issue #434): the baked static-layer sprite
+  // rides between the two immediate nodes, so the background node
+  // paints sky/arena/backdrop/tiles/decor underneath it while entities
+  // paint into the foreground node above it. Both clear every frame.
+  back.clear();
   graphics.clear();
-  paintSkyPixi(graphics, canvasWidth, canvasHeight, activeTheme.name);
+  paintSkyPixi(back, canvasWidth, canvasHeight, activeTheme.name);
   const arena = projectCamera(cam, canvasWidth, canvasHeight, 0, 0);
-  graphics.rect(arena.x, arena.y, frame.arena.width * cam.scale, frame.arena.height * cam.scale);
-  graphics.fill(0x0b1020);
-  paintBackdropPixi(graphics, cam.x, cam.y, canvasWidth, canvasHeight, activeTheme.name);
+  back.rect(arena.x, arena.y, frame.arena.width * cam.scale, frame.arena.height * cam.scale);
+  back.fill(0x0b1020);
+  paintBackdropPixi(back, cam.x, cam.y, canvasWidth, canvasHeight, activeTheme.name);
   // Baked static layer (issue #425): the arena sprite already carries
   // the themed tiles plus dressing, so the immediate pass skips those
   // vector quads (the pooled bounce sprites likewise cover the pads).
   // Any miss falls back to vectors, exactly like the soldier-card swap.
   if (!tilesBaked) {
-    paintDecorPixi(graphics, px, py, cam.scale, decors);
+    paintDecorPixi(back, px, py, cam.scale, decors);
   }
-  paintTilesPixi(graphics, px, py, tileSize, cam.scale, layers, activeTheme, padSquash, tilesBaked, bounceLive);
+  paintTilesPixi(back, px, py, tileSize, cam.scale, layers, activeTheme, padSquash, tilesBaked, bounceLive);
   paintLightsPixi(graphics, px, py, cam.scale, lights, nowMs);
   // Ambient particle bed: per-theme background life behind gameplay
   // (below entities, above tiles) so scenery reads alive without
@@ -3434,6 +3448,83 @@ export interface BakedLayerSlot {
   sprite: unknown | null;
 }
 
+/**
+ * True when every source image the static-layer bake would draw is
+ * decoded (issue #434): one ready tile image per non-empty static cell
+ * plus one ready dressing image per decoration rect. The bake locks in
+ * the first complete upload under its cache key, so baking with a
+ * half-decoded atlas would freeze missing tiles forever; gating on
+ * readiness keeps the vector quads covering until the full sprite can
+ * land. Headless (no document) reads false. Never throws.
+ */
+export function staticLayerSourcesReady(
+  themeName: unknown,
+  map: unknown,
+  tilesW: unknown,
+  tilesH: unknown,
+  decors: readonly Decoration[],
+): boolean {
+  try {
+    if (typeof document === "undefined") {
+      return false;
+    }
+    const w = Math.floor(Number(tilesW));
+    const h = Math.floor(Number(tilesH));
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 256 || h > 256) {
+      return false;
+    }
+    const isReady = (img: unknown): boolean => {
+      if (img === null || img === undefined) {
+        return false;
+      }
+      const rec = img as {
+        complete?: boolean;
+        naturalWidth?: number;
+        naturalHeight?: number;
+        width?: number;
+        height?: number;
+      };
+      const w0 = rec.naturalWidth ?? rec.width ?? 0;
+      const h0 = rec.naturalHeight ?? rec.height ?? 0;
+      return (
+        (rec.complete === true && w0 > 0 && h0 > 0) ||
+        ((rec.width ?? 0) > 0 && (rec.height ?? 0) > 0)
+      );
+    };
+    for (let ty = 0; ty < h; ty += 1) {
+      for (let tx = 0; tx < w; tx += 1) {
+        let kind: unknown = "empty";
+        try {
+          kind = tileKindAt(map as never, tx, ty);
+        } catch {
+          continue;
+        }
+        if (!isStaticTileKind(kind) || kind === "empty") {
+          continue;
+        }
+        // tileImageFor kicks off the fetch on first call, so the
+        // readiness poll doubles as the preload trigger.
+        if (!isReady(tileImageFor(tileSpriteKey(kind, themeName)))) {
+          return false;
+        }
+      }
+    }
+    if (Array.isArray(decors)) {
+      for (const decor of decors) {
+        if (decor === null || decor === undefined || !(decor.w > 0 && decor.h > 0)) {
+          continue;
+        }
+        if (!isReady(decorImageFor(decorSpriteKey(decor.kind)))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fresh baked-layer slot (no sprite, empty key forces the first bake). */
 export function createBakedLayerSlot(): BakedLayerSlot {
   return { key: "", sprite: null };
@@ -3499,6 +3590,12 @@ export function syncBakedStaticLayer(
       setTransform();
       return true;
     }
+    // Readiness gate (issue #434): never lock in a half-decoded bake.
+    // Vectors cover the frame until every source image is decoded,
+    // so the first upload under this key is already complete.
+    if (!staticLayerSourcesReady(theme.name, map, tilesW, tilesH, decors)) {
+      return false;
+    }
     const canvas = bakeStaticTileLayer(theme, map, arenaW, arenaH, decors);
     if (canvas === null || canvas === undefined) {
       try {
@@ -3531,7 +3628,10 @@ export function syncBakedStaticLayer(
         if (surface !== null && surface !== undefined) {
           try {
             if (typeof surface.addChildAt === "function") {
-              surface.addChildAt(created, 0);
+              // Index 1: above the background immediate node, below the
+              // foreground entities (issue #434: the opaque arena rect
+              // used to bury this sprite at index 0).
+              surface.addChildAt(created, 1);
             } else if (typeof surface.addChild === "function") {
               surface.addChild(created);
             }
@@ -3636,7 +3736,9 @@ export function syncBounceSprites(
           if (surface !== null && surface !== undefined) {
             try {
               if (typeof surface.addChildAt === "function") {
-                surface.addChildAt(created, 1);
+                // Index 2: above the baked static layer, below the
+                // foreground entities (issue #434 layering).
+                surface.addChildAt(created, 2);
               } else if (typeof surface.addChild === "function") {
                 surface.addChild(created);
               }
@@ -5706,6 +5808,12 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       autoDensity: true,
       powerPreference: "high-performance",
     });
+    // Background immediate node (issue #434): sky/arena/backdrop/
+    // tiles/decor paint here, underneath the baked static-layer sprite
+    // (stage index 1) and the live bounce pool (index 2), while
+    // entities keep painting into the foreground `graphics` above.
+    const backGraphics = new mod.Graphics();
+    app.stage.addChild(backGraphics);
     const graphics = new mod.Graphics();
     app.stage.addChild(graphics);
     // Dedicated fx container above the world graphics: Pixi emitters
@@ -5897,6 +6005,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         }
         paintFramePixi(
           graphics,
+          backGraphics,
           frame,
           cam,
           layers,

@@ -391,28 +391,30 @@ const ATLAS_ALLOWLIST = [
   { name: "player.crouch", from: `${PLAYER_POSES}/player_duck.png` },
   { name: "player.fall", from: `${PLAYER_POSES}/player_fall.png` },
   { name: "player.dead", from: `${PLAYER_POSES}/player_hurt.png` },
-  // Tiles (issue #266): four kinds per theme (tile.kilima.solid first),
-  // cropped 1:1 from the vendor sheets at 18px per cell and painted at
-  // 32px per ASCII cell. kilima draws only on `pixel-platformer`;
-  // dune/frostbite draw solids/backwalls on the industrial expansion
-  // sheet and one-way/bounce cells on `pixel-platformer`, so every theme
-  // stays visually distinct. Solids come from each sheet's ground-block
-  // cluster (the heavily-used GIDs in the Tiled example map); one-way
-  // and bounce come from distinct non-ground runs so the three shapes
-  // never alias. Backwalls reuse the theme solid cell pre-darkened to
-  // 60% (the BACKWALL_BRIGHTNESS contract) for the behind-playfield read.
-  { name: "tile.kilima.solid", from: PIXEL_SHEET, crop: { x: 36, y: 108, w: 18, h: 18 }, to: "tiles/tile-kilima-solid.png" },
+  // Tiles (issue #266, re-cropped issue #434): four kinds per theme
+  // (tile.kilima.solid first), cropped 1:1 from the vendor sheets at
+  // 18px per cell and painted at 32px per ASCII cell. kilima and dune
+  // draw on `pixel-platformer` (grass-topped dirt for kilima, the
+  // yellow-topped sand block for dune); frostbite draws on the
+  // industrial expansion sheet (textured rust fill plus deck plates).
+  // Solids are fully-textured edge blocks (grass/sand tops), never the
+  // flat interior fill; bounce cells are horizontal band/deck motifs
+  // (never the diagonal slope/corner pieces), so a `^` run reads as
+  // one continuous horizontal strip. Backwalls reuse the theme solid
+  // cell pre-darkened to 60% (the BACKWALL_BRIGHTNESS contract) for
+  // the behind-playfield read.
+  { name: "tile.kilima.solid", from: PIXEL_SHEET, crop: { x: 18, y: 0, w: 18, h: 18 }, to: "tiles/tile-kilima-solid.png" },
   { name: "tile.kilima.oneway", from: PIXEL_SHEET, crop: { x: 54, y: 18, w: 18, h: 18 }, to: "tiles/tile-kilima-oneway.png" },
-  { name: "tile.kilima.bounce", from: PIXEL_SHEET, crop: { x: 126, y: 54, w: 18, h: 18 }, to: "tiles/tile-kilima-bounce.png" },
-  { name: "tile.kilima.backwall", from: PIXEL_SHEET, crop: { x: 36, y: 108, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-kilima-backwall.png" },
-  { name: "tile.dune.solid", from: INDUSTRIAL_SHEET, crop: { x: 54, y: 54, w: 18, h: 18 }, to: "tiles/tile-dune-solid.png" },
+  { name: "tile.kilima.bounce", from: PIXEL_SHEET, crop: { x: 162, y: 36, w: 18, h: 18 }, to: "tiles/tile-kilima-bounce.png" },
+  { name: "tile.kilima.backwall", from: PIXEL_SHEET, crop: { x: 18, y: 0, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-kilima-backwall.png" },
+  { name: "tile.dune.solid", from: PIXEL_SHEET, crop: { x: 162, y: 0, w: 18, h: 18 }, to: "tiles/tile-dune-solid.png" },
   { name: "tile.dune.oneway", from: PIXEL_SHEET, crop: { x: 144, y: 18, w: 18, h: 18 }, to: "tiles/tile-dune-oneway.png" },
-  { name: "tile.dune.bounce", from: PIXEL_SHEET, crop: { x: 216, y: 72, w: 18, h: 18 }, to: "tiles/tile-dune-bounce.png" },
-  { name: "tile.dune.backwall", from: INDUSTRIAL_SHEET, crop: { x: 54, y: 54, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-dune-backwall.png" },
-  { name: "tile.frostbite.solid", from: INDUSTRIAL_SHEET, crop: { x: 162, y: 36, w: 18, h: 18 }, to: "tiles/tile-frostbite-solid.png" },
-  { name: "tile.frostbite.oneway", from: PIXEL_SHEET, crop: { x: 90, y: 18, w: 18, h: 18 }, to: "tiles/tile-frostbite-oneway.png" },
-  { name: "tile.frostbite.bounce", from: PIXEL_SHEET, crop: { x: 252, y: 90, w: 18, h: 18 }, to: "tiles/tile-frostbite-bounce.png" },
-  { name: "tile.frostbite.backwall", from: INDUSTRIAL_SHEET, crop: { x: 162, y: 36, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-frostbite-backwall.png" },
+  { name: "tile.dune.bounce", from: PIXEL_SHEET, crop: { x: 180, y: 0, w: 18, h: 18 }, to: "tiles/tile-dune-bounce.png" },
+  { name: "tile.dune.backwall", from: PIXEL_SHEET, crop: { x: 162, y: 0, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-dune-backwall.png" },
+  { name: "tile.frostbite.solid", from: INDUSTRIAL_SHEET, crop: { x: 0, y: 36, w: 18, h: 18 }, to: "tiles/tile-frostbite-solid.png" },
+  { name: "tile.frostbite.oneway", from: INDUSTRIAL_SHEET, crop: { x: 144, y: 108, w: 18, h: 18 }, to: "tiles/tile-frostbite-oneway.png" },
+  { name: "tile.frostbite.bounce", from: INDUSTRIAL_SHEET, crop: { x: 162, y: 90, w: 18, h: 18 }, to: "tiles/tile-frostbite-bounce.png" },
+  { name: "tile.frostbite.backwall", from: INDUSTRIAL_SHEET, crop: { x: 0, y: 36, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-frostbite-backwall.png" },
   // Particles: smoke/muzzle/spark/fire runs plus one flame head, plus
   // the issue #269 flash/trail/sparkle runs (explosion flash,
   // jet exhaust trail, pickup sparkle) from the same particle-pack

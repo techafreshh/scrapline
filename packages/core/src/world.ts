@@ -487,7 +487,23 @@ export class World {
         if (this.tileMap.isSolidTile(nx, ny)) {
           continue;
         }
-        this.addProp(kind, nx * TILE_SIZE + 16 - w / 2, ny * TILE_SIZE + 16 - h / 2);
+        // Drop onto the surface below (issue #434): scan down for the
+        // first solid tile under the candidate column and rest the prop
+        // bottom flush on its top, so no crate or barrel floats mid-air.
+        // The column below the candidate is free until that surface (or
+        // the candidate sits directly on it), so the dropped rect never
+        // intersects a solid. Falls back to the centered tile when no
+        // surface reads (cannot happen on the shipped arenas).
+        let surfaceTop: number | null = null;
+        for (let sy = ny + 1; sy < this.tileMap.heightTiles; sy += 1) {
+          if (this.tileMap.isSolidTile(nx, sy)) {
+            surfaceTop = sy * TILE_SIZE;
+            break;
+          }
+        }
+        const cx = nx * TILE_SIZE + 16;
+        const cy = surfaceTop === null ? ny * TILE_SIZE + 16 : surfaceTop - h / 2;
+        this.addProp(kind, cx - w / 2, cy - h / 2);
         break;
       }
     }

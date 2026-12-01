@@ -1,11 +1,13 @@
-// Deterministic micro-decoration scatter: seeded rejection sampler over
-// free tiles. Pure (no DOM, Node, clock, or Math.random): every draw flows
-// through `createRng(seed).fork("decor:<map>")` in fixed order (count, then
-// per-item kind/tile/size/offset), so the same seed and map rows always
+// Deterministic micro-decoration scatter: seeded sampler over perch
+// tiles (solid tiles with a free tile above). Pure (no DOM, Node, clock,
+// or Math.random): every draw flows through
+// `createRng(seed).fork("decor:<map>")` in fixed order (count, then
+// per-item kind/perch/size/offset), so the same seed and map rows always
 // produce byte-identical output. Rects are small (8-28px), axis-aligned,
-// integer px in y-down world coords, clamped into the arena and rejected
-// when they touch a `#` solid tile, so gameplay tiles are never occluded.
-// Sorted by (kind, x, y) for a canonical JSON order.
+// integer px in y-down world coords, each resting flush on its perch top
+// with the body inside the free tile above, so no dressing floats and
+// none touches a solid tile. Sorted by (kind, x, y) for a canonical
+// JSON order.
 import { TILE_SIZE, TileMap } from "../map";
 import { createRng } from "../rng";
 
@@ -27,13 +29,27 @@ export interface Decoration {
 const KNOWN_MAPS = ["kilima", "dune", "frostbite"] as const;
 
 /** Per-map micro-kind pools (small w/h ranges below, all 8-28px).
- * Foliage clusters and hanging vines fill the terrain edges on every
- * theme at mockup density (issue #403); kilima leans lush while dune
- * and frostbite mix scrub with their industrial dressing. */
+ * Foliage clusters, hanging vines, and grass tufts greet every perch at
+ * mockup density (issue #403, restored issue #434): kilima leans lush
+ * while dune and frostbite mix scrub grass with their industrial
+ * dressing. Greens repeat in the pool so roughly three in four draws
+ * land on a foliage/vines/weeds cell. */
 const KIND_POOLS: Record<string, string[]> = {
-  kilima: ["grass-tuft", "rock", "valve", "antenna", "foliage", "vines"],
-  dune: ["rock", "valve", "antenna", "foliage", "vines"],
-  frostbite: ["rock", "valve", "antenna", "foliage", "vines"],
+  kilima: [
+    "grass-tuft", "foliage", "vines", "foliage", "vines",
+    "grass-tuft", "foliage", "rock", "vines", "valve",
+    "grass-tuft", "antenna", "foliage", "vines",
+  ],
+  dune: [
+    "grass-tuft", "foliage", "vines", "foliage", "rock",
+    "vines", "grass-tuft", "valve", "foliage", "antenna",
+    "vines", "foliage",
+  ],
+  frostbite: [
+    "grass-tuft", "foliage", "vines", "foliage", "rock",
+    "vines", "grass-tuft", "valve", "foliage", "antenna",
+    "vines", "foliage",
+  ],
 };
 
 /** Inclusive [minW, maxW, minH, maxH] px size range per scatter kind. */
@@ -49,45 +65,11 @@ const SIZE_RANGES: Record<string, [number, number, number, number]> = {
 /** Fallback size range for kinds outside the pool (keeps 8-28px). */
 const DEFAULT_SIZE_RANGE: [number, number, number, number] = [8, 16, 8, 16];
 
-/** Scatter target floor (issue #403 mockup density, kept for #421): props frame, not fill. */
+/** Scatter target floor (issue #403 mockup density): props sit on
+ * surfaces at mockup density, never floating mid-air (issue #434). */
 export const SCATTER_TARGET_MIN = 90;
 /** Scatter target span (90-180, safely inside 15-200 and above the 100+ screen gate). */
 export const SCATTER_TARGET_SPAN = 91;
-/** Frame border in tiles: scatter inside this band always reads (issue #421). */
-export const SCATTER_FRAME_BORDER_X = 6;
-/** Frame border in tiles (vertical). */
-export const SCATTER_FRAME_BORDER_Y = 4;
-/** Central-tile keep rate: 20% of traversal-path picks survive (issue #421). */
-export const SCATTER_CENTER_KEEP = 0.2;
-
-/**
- * True when a tile sits in the arena frame (edges), where scatter
- * should concentrate so props frame the traversal paths instead of
- * filling them (issue #421). Central tiles read as traversal space.
- * Pure.
- */
-export function isScatterFrameTile(
-  tx: number,
-  ty: number,
-  widthTiles: number,
-  heightTiles: number,
-): boolean {
-  if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
-    return false;
-  }
-  if (!Number.isFinite(widthTiles) || !Number.isFinite(heightTiles)) {
-    return false;
-  }
-  if (widthTiles <= 0 || heightTiles <= 0) {
-    return false;
-  }
-  return (
-    tx < SCATTER_FRAME_BORDER_X ||
-    tx >= widthTiles - SCATTER_FRAME_BORDER_X ||
-    ty < SCATTER_FRAME_BORDER_Y ||
-    ty >= heightTiles - SCATTER_FRAME_BORDER_Y
-  );
-}
 
 /** Normalize an arena name; unknown values fall back to kilima. */
 function normalizeMapName(value: unknown): string {
@@ -115,40 +97,16 @@ export function scatterKindsFor(mapName: unknown): string[] {
   return (KIND_POOLS[name] ?? KIND_POOLS["kilima"] as string[]).slice();
 }
 
-/** True when the rect touches any `#` solid tile (exclusive bottom/right). */
-function intersectsSolid(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  isSolidTile: (tx: number, ty: number) => boolean,
-): boolean {
-  if (!(w > 0 && h > 0)) {
-    return false;
-  }
-  const tx0 = Math.floor(x / TILE_SIZE);
-  const tx1 = Math.floor((x + w - 1) / TILE_SIZE);
-  const ty0 = Math.floor(y / TILE_SIZE);
-  const ty1 = Math.floor((y + h - 1) / TILE_SIZE);
-  for (let ty = ty0; ty <= ty1; ty += 1) {
-    for (let tx = tx0; tx <= tx1; tx += 1) {
-      if (isSolidTile(tx, ty)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 /**
- * Deterministic scatter rects for an arena: static-map companion to the
- * per-map `decorations` arrays. Draws a per-map count in 90-180 (safely
- * inside the 15-200 acceptance band and above the 100+ screen gate)
- * at framing density (issue #421) from the forked stream, then samples
- * free tiles with rejection on solid overlap plus framing rejection:
- * frame tiles always read while central traversal-path tiles survive
- * at 20%, so props frame the paths instead of filling them. Returns
- * plain JSON-serializable rects sorted by (kind, x, y).
+ * Surface-snapped scatter rects for an arena: static-map companion to
+ * the per-map `decorations` arrays. Draws a per-map count in 90-180
+ * (safely inside the 15-200 acceptance band and above the 100+ screen
+ * gate) from the forked stream, then samples perch tiles — solid tiles
+ * with a free tile above — and rests each rect flush on the perch top
+ * (bottom edge exactly on the solid surface, the rect fully inside the
+ * free tile above). No rect ever floats and none ever touches a solid,
+ * so the terrain-edge dressing reads as placed, not scattered.
+ * Returns plain JSON-serializable rects sorted by (kind, x, y).
  */
 export function generateScatterDecorations(
   mapName: unknown,
@@ -168,20 +126,25 @@ export function generateScatterDecorations(
   }
   const rng = createRng(toSeedInt(seed)).fork(`decor:${name}`);
   const pool = KIND_POOLS[name] ?? (KIND_POOLS["kilima"] as string[]);
-  const free: Array<{ x: number; y: number }> = [];
+  // Perch tiles (issue #434): solid tiles with a free tile directly
+  // above. Every rect rests flush on a perch top, so the bottom edge
+  // sits exactly on the surface and the rect body stays inside the
+  // free tile above (rects are at most 28px < one 32px tile and never
+  // spill past the perch column). Out-of-range reads count as solid,
+  // so arena-border perches never form.
+  const perches: Array<{ x: number; y: number }> = [];
   for (let ty = 0; ty < map.heightTiles; ty += 1) {
     for (let tx = 0; tx < map.widthTiles; tx += 1) {
-      if (!map.isSolidTile(tx, ty)) {
-        free.push({ x: tx, y: ty });
+      if (map.isSolidTile(tx, ty) && !map.isSolidTile(tx, ty - 1)) {
+        perches.push({ x: tx, y: ty });
       }
     }
   }
-  if (free.length === 0) {
+  if (perches.length === 0) {
     return [];
   }
   const target = SCATTER_TARGET_MIN + Math.floor(rng.next() * SCATTER_TARGET_SPAN);
   const arenaW = map.widthTiles * TILE_SIZE;
-  const arenaH = map.heightTiles * TILE_SIZE;
   const seen = new Set<string>();
   const out: Decoration[] = [];
   const maxAttempts = target * 40 + 200;
@@ -189,29 +152,17 @@ export function generateScatterDecorations(
   while (out.length < target && attempts < maxAttempts) {
     attempts += 1;
     const kind = pool[Math.floor(rng.next() * pool.length)] as string;
-    const tile = free[Math.floor(rng.next() * free.length)] as { x: number; y: number };
-    // Framing gate (issue #421): frame tiles always read; central
-    // traversal-path tiles survive at 20% so the play layer keeps
-    // empty space for the eye. The gate draws from the same forked
-    // stream, so output stays deterministic per seed.
-    if (!isScatterFrameTile(tile.x, tile.y, map.widthTiles, map.heightTiles)) {
-      if (rng.next() >= SCATTER_CENTER_KEEP) {
-        continue;
-      }
-    }
+    const perch = perches[Math.floor(rng.next() * perches.length)] as { x: number; y: number };
     const range = SIZE_RANGES[kind] ?? DEFAULT_SIZE_RANGE;
     const w = range[0] + Math.floor(rng.next() * (range[1] - range[0] + 1));
     const h = range[2] + Math.floor(rng.next() * (range[3] - range[2] + 1));
-    // Offsets stay inside the chosen free tile so the rect can never
-    // spill onto a neighboring solid tile; the exclusion test below is
-    // the backstop (plus the arena clamp for short-row padding edges).
+    // The x offset stays inside the perch column so the rect can never
+    // spill onto a neighboring solid tile; the bottom edge lands flush
+    // on the perch top (y + h === perch top), so the rect body sits
+    // fully inside the free tile above (h < TILE_SIZE by construction).
     const ox = Math.floor(rng.next() * (TILE_SIZE - w + 1));
-    const oy = Math.floor(rng.next() * (TILE_SIZE - h + 1));
-    const x = Math.min(Math.max(tile.x * TILE_SIZE + ox, 0), Math.max(0, arenaW - w));
-    const y = Math.min(Math.max(tile.y * TILE_SIZE + oy, 0), Math.max(0, arenaH - h));
-    if (intersectsSolid(x, y, w, h, (tx, ty) => map.isSolidTile(tx, ty))) {
-      continue;
-    }
+    const x = Math.min(Math.max(perch.x * TILE_SIZE + ox, 0), Math.max(0, arenaW - w));
+    const y = perch.y * TILE_SIZE - h;
     const key = `${kind}:${x},${y},${w},${h}`;
     if (seen.has(key)) {
       continue;

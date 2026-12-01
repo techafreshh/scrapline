@@ -1,7 +1,8 @@
 // Kilima outpost dressing: static per-map decoration rects in world pixels
 // (y-down, TILE_SIZE 32, arena 1280x640). Pure data: relative core imports
-// only, JSON-serializable, deterministic order. All rects sit in the
-// verified-empty sky band (rows 0-3) so no rect intersects a `#` solid tile.
+// only, JSON-serializable, deterministic order. Every rect rests flush on
+// a solid surface (bottom edge exactly on a solid tile top, issue #434) so
+// no dressing floats; the scatter companion upholds the same contract.
 import { generateScatterDecorations } from "./scatter";
 export interface Decoration {
   /** Decoration kind key (resolved to a palette in client view/decor). */
@@ -17,16 +18,16 @@ export interface Decoration {
 }
 
 /** Kilima decorations: sandbags, antenna-mast, watchtower, plus foliage
- * clusters, hanging vines, and a second sandbag line filling the sky
- * band (rows 0-3) at mockup edge density (issue #403). */
+ * clusters and hanging vines resting on the ground row and the platform
+ * tiers at mockup edge density (issue #403, surface-snapped #434). */
 export const decorations: Decoration[] = [
-  { kind:"sandbags", x: 64, y: 64, w: 96, h: 24 },
-  { kind:"antenna-mast", x: 960, y: 0, w: 16, h: 128 },
-  { kind:"watchtower", x: 576, y: 32, w: 96, h: 64 },
-  { kind:"foliage", x: 192, y: 72, w: 64, h: 32 },
-  { kind:"vines", x: 416, y: 16, w: 24, h: 48 },
-  { kind:"foliage", x: 1088, y: 72, w: 64, h: 32 },
-  { kind:"sandbags", x: 768, y: 88, w: 96, h: 24 },
+  { kind:"sandbags", x: 128, y: 552, w: 96, h: 24 },
+  { kind:"antenna-mast", x: 8, y: 448, w: 16, h: 128 },
+  { kind:"watchtower", x: 448, y: 128, w: 96, h: 64 },
+  { kind:"foliage", x: 480, y: 320, w: 64, h: 32 },
+  { kind:"vines", x: 1104, y: 528, w: 24, h: 48 },
+  { kind:"foliage", x: 928, y: 352, w: 64, h: 32 },
+  { kind:"sandbags", x: 704, y: 552, w: 96, h: 24 },
 ];
 
 /**

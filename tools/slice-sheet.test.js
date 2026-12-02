@@ -16,6 +16,8 @@ const {
   crc32,
   decodeImage,
   chromaKey,
+  scanChromaResidue,
+  keyChromaResidue,
   erodeAlpha,
   detectPitch,
   downscaleNearest,
@@ -131,6 +133,70 @@ test("chroma key: alpha is only ever 0 or 255", () => {
   for (let i = 0; i < 16 * 16; i += 1) {
     assert.ok(keyed.rgba[i * 4 + 3] === 0 || keyed.rgba[i * 4 + 3] === 255);
   }
+});
+
+test("residue scan: counts near-magenta survivors, ignores keyed and true red", () => {
+  // (issue #447) Predicate: r > 180 && b > 180 && g < 90.
+  const img = makeImg(6, 1, (x) => {
+    if (x === 0) {
+      return [255, 0, 255, 255]; // pure key magenta: still counts pre-key
+    }
+    if (x === 1) {
+      return [200, 50, 200, 255]; // JPEG survivor: counts
+    }
+    if (x === 2) {
+      return [181, 89, 181, 255]; // boundary inclusive: counts
+    }
+    if (x === 3) {
+      return [239, 68, 68, 255]; // palette red (low blue): never residue
+    }
+    if (x === 4) {
+      return [200, 50, 200, 0]; // transparent: never residue
+    }
+    return [180, 0, 255, 255]; // r at the boundary: excluded
+  });
+  const found = scanChromaResidue(img);
+  assert.equal(found.count, 3);
+  assert.deepEqual(found.sample, [
+    [0, 0],
+    [1, 0],
+    [2, 0],
+  ]);
+});
+
+test("residue scan: empty image reports zero", () => {
+  const found = scanChromaResidue(makeImg(8, 8, () => [0, 0, 0, 0]));
+  assert.equal(found.count, 0);
+  assert.deepEqual(found.sample, []);
+});
+
+test("residue key: keys survivors transparent, keeps true red and navy", () => {
+  // (issue #447) The "key those pixels" half of the hardener: quantise
+  // must never see the survivors, while intentional plate reds survive.
+  const img = makeImg(4, 1, (x) => {
+    if (x === 0) {
+      return [200, 50, 200, 255];
+    }
+    if (x === 1) {
+      return [239, 68, 68, 255];
+    }
+    if (x === 2) {
+      return [22, 33, 58, 255];
+    }
+    return [200, 50, 200, 0];
+  });
+  const keyed = keyChromaResidue(img);
+  assert.equal(alphaAt(keyed, 0, 0), 0);
+  assert.equal(alphaAt(keyed, 1, 0), 255);
+  assert.equal(alphaAt(keyed, 2, 0), 255);
+  assert.equal(alphaAt(keyed, 3, 0), 0);
+  assert.deepEqual([keyed.rgba[4], keyed.rgba[5], keyed.rgba[6]], [239, 68, 68]);
+  assert.deepEqual([keyed.rgba[8], keyed.rgba[9], keyed.rgba[10]], [22, 33, 58]);
+});
+
+test("residue helpers: refuse unusable images naming the key stage", () => {
+  assert.throws(() => scanChromaResidue({ w: 0, h: 4, rgba: Buffer.alloc(0) }), /slice-sheet:key/);
+  assert.throws(() => keyChromaResidue({ w: 4, h: 4, rgba: Buffer.alloc(10) }), /slice-sheet:key/);
 });
 
 test("erode: isolated pixel is removed, 3px bar keeps its middle", () => {

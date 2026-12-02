@@ -75,6 +75,19 @@ const CHROMA = [255, 0, 255];
 const KEY_TOLERANCE = 24;
 const KEY_TOLERANCE_SQ = KEY_TOLERANCE * KEY_TOLERANCE;
 
+// Chroma-key residue predicate (issue #447): JPEG compression leaves
+// near-but-not-equal magenta survivors around keyed regions. Any opaque
+// pixel this hot in red AND blue with a cold green channel is residue,
+// never intentional art (no committed reference sheet carries true red
+// there: CH-14 decodes with zero pixels matching r>180 && g<120 && b<120
+// against ~200k predicate matches). Quantisation snaps such pixels to
+// the palette red (#EF4444), which is how row.png grew its red specks.
+// Magenta must never reach a shipped asset: scan after the key stage
+// and key (or refuse) whatever matches before quantise can snap it.
+const RESIDUE_R_MIN = 180;
+const RESIDUE_B_MIN = 180;
+const RESIDUE_G_MAX = 90;
+
 // Pitch search covers block sizes 4..32 and requires >=86% of transitions
 // to share one phase. See the header comment for why pitches below 4 are
 // excluded (a +-1 window over modulus <= 3 is vacuous). The 86% line sits
@@ -877,6 +890,60 @@ function erodeAlpha(img) {
   return { w, h, rgba };
 }
 
+// Chroma-key residue scan (issue #447): count opaque pixels matching the
+// residue predicate (r > 180 && b > 180 && g < 90). Transparent pixels
+// never match: a keyed survivor is opaque by definition. Returns
+// { count, sample } where sample holds up to 8 [x, y] positions for
+// error messages (the full position list of a dithered sheet would flood
+// the log; the count alone sizes the failure).
+function scanChromaResidue(img) {
+  if (!img || !Number.isInteger(img.w) || !Number.isInteger(img.h) || img.w <= 0 || img.h <= 0) {
+    throw stageError("key", "image has unusable dimensions.");
+  }
+  if (!img.rgba || img.rgba.length !== img.w * img.h * 4) {
+    throw stageError("key", "image buffer length does not match its dimensions.");
+  }
+  let count = 0;
+  const sample = [];
+  for (let y = 0; y < img.h; y += 1) {
+    for (let x = 0; x < img.w; x += 1) {
+      const i = (y * img.w + x) * 4;
+      if (img.rgba[i + 3] === 0) {
+        continue;
+      }
+      if (img.rgba[i] > RESIDUE_R_MIN && img.rgba[i + 2] > RESIDUE_B_MIN && img.rgba[i + 1] < RESIDUE_G_MAX) {
+        count += 1;
+        if (sample.length < 8) {
+          sample.push([x, y]);
+        }
+      }
+    }
+  }
+  return { count, sample };
+}
+
+// Chroma-key residue key (issue #447): the "key those pixels" half of
+// the hardener. Returns a copy with every residue pixel keyed transparent
+// (alpha 0) so a later quantise can never snap it to palette red.
+// Callers that must refuse instead throw on scanChromaResidue().count.
+function keyChromaResidue(img) {
+  const found = scanChromaResidue(img);
+  if (found.count === 0) {
+    return { w: img.w, h: img.h, rgba: Buffer.from(img.rgba) };
+  }
+  const rgba = Buffer.from(img.rgba);
+  for (let i = 0; i < img.w * img.h; i += 1) {
+    const o = i * 4;
+    if (rgba[o + 3] !== 0 && rgba[o] > RESIDUE_R_MIN && rgba[o + 2] > RESIDUE_B_MIN && rgba[o + 1] < RESIDUE_G_MAX) {
+      rgba[o] = 0;
+      rgba[o + 1] = 0;
+      rgba[o + 2] = 0;
+      rgba[o + 3] = 0;
+    }
+  }
+  return { w: img.w, h: img.h, rgba };
+}
+
 // Opaque/transparent transitions per axis (positions 1..W-1 / 1..H-1;
 // image borders carry no grid information).
 function maskTransitions(img) {
@@ -1607,6 +1674,9 @@ module.exports = {
   PALETTE_12,
   CHROMA,
   KEY_TOLERANCE,
+  RESIDUE_R_MIN,
+  RESIDUE_B_MIN,
+  RESIDUE_G_MAX,
   BUDGET_BYTES,
   PITCH_MIN,
   PITCH_MAX,
@@ -1615,6 +1685,8 @@ module.exports = {
   decodePng,
   decodeJpeg,
   chromaKey,
+  scanChromaResidue,
+  keyChromaResidue,
   erodeAlpha,
   detectPitch,
   downscaleNearest,

@@ -154,6 +154,42 @@ function padGroup(cells) {
   return cells.map((c) => pad4(c, w, h));
 }
 
+// Flatten a list-row cell interior (issue #447): everything the 4px
+// border-image frame does not paint becomes the flat tone (opaque), and
+// every palette-red pixel anywhere in the cell is remapped to it. CH-14
+// decodes with zero true-red pixels, so any (239, 68, 68) here is
+// quantisation-snapped chroma residue, never intentional art; the
+// residue key above already removed the predicate-positive survivors,
+// and this pass catches the predicate-negative strays plus the dithered
+// checkerboard itself. The plate frame (the outer 4px ring border-image
+// slices) plus the 4px bottom-rule band survive as art; transparent
+// margins stay transparent. Runs on the padded canvas so the slice-4
+// ring lines up with what chrome.css paints; dimensions unchanged.
+function flattenRowInterior(cell, flat) {
+  const box = slicer.boundingBox(cell);
+  const ruleTop = box.y + box.h - 4;
+  const rgba = Buffer.from(cell.rgba);
+  for (let y = 0; y < cell.h; y += 1) {
+    for (let x = 0; x < cell.w; x += 1) {
+      const o = (y * cell.w + x) * 4;
+      const inRing = x < 4 || x >= cell.w - 4 || y < 4 || y >= cell.h - 4;
+      const inRule =
+        y >= ruleTop && y <= box.y + box.h - 1 && x >= box.x && x <= box.x + box.w - 1;
+      if (!inRing && !inRule) {
+        rgba[o] = flat[0];
+        rgba[o + 1] = flat[1];
+        rgba[o + 2] = flat[2];
+        rgba[o + 3] = 255;
+      } else if (rgba[o + 3] !== 0 && rgba[o] === 239 && rgba[o + 1] === 68 && rgba[o + 2] === 68) {
+        rgba[o] = flat[0];
+        rgba[o + 1] = flat[1];
+        rgba[o + 2] = flat[2];
+      }
+    }
+  }
+  return { w: cell.w, h: cell.h, rgba };
+}
+
 // One slice plan entry: source file plus a splitter returning labelled
 // quantised cells in manifest order.
 function single(source) {
@@ -345,13 +381,39 @@ const PLAN = [
   },
   // Scrollbar (CH-13 single recessed track with thumb).
   { id: "scrollbar", source: "CH-13-v1.jpg", run: single("CH-13-v1.jpg") },
-  // List rows default/hover/selected (CH-14 three-up).
+  // List rows default/hover/selected (CH-14 three-up). Issue #447: the
+  // bands are dithered checkerboard plates whose magenta checks leave
+  // near-magenta JPEG survivors that quantise snaps to palette red, so
+  // the stock key->pitch->downscale->quantise path ships a speckled
+  // checkerboard. The row path keys the residue right after the chroma
+  // key (the "key those pixels" half of the #447 hardener) and flattens each cell
+  // interior past the 4px border-image frame to one flat tone, keeping
+  // the plate frame plus bottom rule as art. Base and selected reuse
+  // the elevated plate tone (state reads off the frame); hover lifts one
+  // step so the hover cue survives the fill removal in chrome.css.
   {
     id: "row",
     source: "CH-14-v1.jpg",
     run: () => {
-      const { quant, box } = loadQuant("CH-14-v1.jpg");
-      const cells = padGroup(splitBox(quant, box, "y", 3, "CH-14-v1.jpg"));
+      let raw;
+      try {
+        raw = fs.readFileSync(path.join(RESULTS, "CH-14-v1.jpg"));
+      } catch (err) {
+        fail("decode", `cannot read CH-14-v1.jpg: ${err.message}`);
+      }
+      const decoded = slicer.decodeImage(raw);
+      const keyed = slicer.erodeAlpha(slicer.keyChromaResidue(slicer.chromaKey(decoded)));
+      const found = slicer.detectPitch(keyed);
+      const down = slicer.downscaleNearest(keyed, found.pitch, found.phaseX, found.phaseY);
+      const quant = slicer.quantiseNearest(down);
+      const box = slicer.boundingBox(quant);
+      const splits = splitBox(quant, box, "y", 3, "CH-14-v1.jpg");
+      const flats = [
+        [0x16, 0x21, 0x3a],
+        [0x2a, 0x35, 0x50],
+        [0x16, 0x21, 0x3a],
+      ];
+      const cells = padGroup(splits).map((cell, i) => flattenRowInterior(cell, flats[i]));
       return [
         { suffix: "", img: cells[0] },
         { suffix: "hover", img: cells[1] },

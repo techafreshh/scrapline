@@ -91,13 +91,23 @@ test("pad labels ride the plain row band at 1x without touching the accent", () 
   assert.ok(bodies.length >= 1, "chrome.css must plate #padlabels > div");
   const merged = bodies.join("\n");
   assert.match(merged, /url\("\.\.\/assets\/atlas\/ui\/row\.png"\)/, "pad label plate must be ui/row.png");
-  assert.match(merged, /border-image-slice\s*:\s*4\s+fill/, "pad label slice must be 4 fill");
+  // Issue #447: the CH-14 row plates ship dithered interiors, so no row
+  // rule uses fill — the 4px frame paints, the flat token paints the
+  // middle (the old `4 fill` contract speckled every label).
+  assert.match(merged, /border-image-slice\s*:\s*4\s*;/, "pad label slice must be 4 without fill");
+  assert.doesNotMatch(merged, /border-image-slice[^;]*fill/, "pad label must not fill the dithered centre");
   assert.match(merged, /border-image-width\s*:\s*4px/, "pad label width must be 4px");
   assert.match(merged, /border-image-repeat\s*:\s*stretch/, "pad label repeat must be stretch");
   assert.match(merged, /image-rendering\s*:\s*pixelated/, "pad label plate must stay pixelated");
+  assert.match(
+    merged,
+    /background-color\s*:\s*var\(--color-elevated\)/,
+    "pad label interior must paint the elevated token",
+  );
   // The pickup underline stays code-owned: the plate rule must not
-  // set box-shadow or background, which would fight the binder's
-  // inline accent (and the token fill from the per-sheet styles).
+  // set box-shadow or the background shorthand, which would fight the
+  // binder's inline accent (the token flat above is the plate's own
+  // middle, not a per-sheet override).
   assert.equal(declarationValue(merged, "box-shadow"), null, "pad label plate must not set box-shadow");
   assert.equal(declarationValue(merged, "background"), null, "pad label plate must not set background");
 });
@@ -108,9 +118,18 @@ test("kill-feed rows ride the row band; own rows swap to the selected band", () 
   assert.ok(bodies.length >= 1, "chrome.css must plate #killfeed .kill-entry");
   const merged = bodies.join("\n");
   assert.match(merged, /url\("\.\.\/assets\/atlas\/ui\/row\.png"\)/, "kill rows must ride ui/row.png");
-  assert.match(merged, /border-image-slice\s*:\s*4\s+fill/, "kill row slice must be 4 fill");
+  // Issue #447: the CH-14 row plates ship dithered interiors, so the
+  // kill rows ride the fill-free frame over the flat elevated token
+  // (the old `4 fill` contract speckled every entry).
+  assert.match(merged, /border-image-slice\s*:\s*4\s*;/, "kill row slice must be 4 without fill");
+  assert.doesNotMatch(merged, /border-image-slice[^;]*fill/, "kill rows must not fill the dithered centre");
   assert.match(merged, /border-image-width\s*:\s*4px/, "kill row width must be 4px");
   assert.match(merged, /border-image-repeat\s*:\s*stretch/, "kill row repeat must be stretch");
+  assert.match(
+    merged,
+    /background-color\s*:\s*var\(--color-elevated\)/,
+    "kill row interior must paint the elevated token",
+  );
   // Local-player rows keep their distinction through the selected
   // plate (the standings-winner idiom), chosen by the code-owned
   // `own` class — never by a hardcoded row colour.
@@ -118,9 +137,10 @@ test("kill-feed rows ride the row band; own rows swap to the selected band", () 
   assert.match(own, /url\("\.\.\/assets\/atlas\/ui\/row\.selected\.png"\)/, "own rows must ride ui/row.selected.png");
   assert.match(own, /var\(--color-cyan\)/, "own row border must reference the cyan token");
   // Entry text and flash behaviour stay code-owned: no color or
-  // background declarations on the plated rows.
+  // background-shorthand declarations on the plated rows (the flat
+  // background-color above is the plate's own middle).
   assert.equal(declarationValue(merged, "background"), null, "kill rows must not set background");
-  assert.equal(declarationValue(merged, "color"), null, "kill rows must not set color");
+  assert.doesNotMatch(merged, /^[ \t]*color\s*:/m, "kill rows must not set color");
 });
 
 test("toast stack takes the panel frame with an :empty guard", () => {

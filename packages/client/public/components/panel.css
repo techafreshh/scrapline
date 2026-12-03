@@ -18,8 +18,13 @@
   box-sizing: border-box;
   width: min(560px, calc(100vw - 48px));
   max-width: 100%;
-  max-height: calc(100vh - 96px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: auto;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing-24)), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--spacing-24)), transparent);
   padding: var(--spacing-24);
   background: var(--color-panel);
   border: 12px solid var(--color-edge);

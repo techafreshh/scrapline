@@ -150,12 +150,25 @@
   min-width: 184px;
   height: 32px;
   appearance: none;
-  background-color: var(--color-track);
-  background-image: url("../assets/atlas/ui/slider.track.png");
+  background-color: transparent;
+  background-image: linear-gradient(var(--color-cyan), var(--color-cyan)), url("../assets/atlas/ui/slider.track.png");
   background-size: 184px 32px;
-  background-position: left center;
+  background-position: left center, left center;
   background-repeat: no-repeat;
   image-rendering: pixelated;
+}
+/* Slider fill width (issue #451): the cyan layer above spans the full
+  track box, so this follow-up layer narrows it to the value-driven
+  travel (`--sl-fill` fraction of 184px - 48px thumb) at the 8px groove
+  height. Sizing rides alone here so the art contract above — one
+  whole-pixel background-size per background-image rule — stays
+  literal; the browser still computes the layered image with this
+  layered size. */
+#stage #volume,
+#volume,
+#stage #music-volume,
+#music-volume {
+  background-size: calc(var(--sl-fill, 0.8) * (184px - 48px)) 8px, 184px 32px;
 }
 #stage #volume::-webkit-slider-thumb,
 #volume::-webkit-slider-thumb,
@@ -690,7 +703,7 @@ input[type="range"] {
 #stage input[type="range"]::-moz-range-track,
 input[type="range"]::-moz-range-track {
   height: 32px;
-  background-color: var(--color-track);
+  background-color: transparent;
   background-image: url("../assets/atlas/ui/slider.track.png");
   background-size: 184px 32px;
   background-position: left center;
@@ -700,7 +713,7 @@ input[type="range"]::-moz-range-track {
 #stage input[type="range"]::-webkit-slider-runnable-track,
 input[type="range"]::-webkit-slider-runnable-track {
   height: 32px;
-  background-color: var(--color-track);
+  background-color: transparent;
   background-image: url("../assets/atlas/ui/slider.track.png");
   background-size: 184px 32px;
   background-position: left center;

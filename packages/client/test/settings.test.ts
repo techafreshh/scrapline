@@ -57,15 +57,30 @@ function fakeStorage(entries?: Record<string, string>): SetupStorage {
 /** Minimal slider stand-in carrying value, style, and input listeners. */
 function fakeSlider(initial: string): {
   value: string;
-  style: { display: string };
+  min: string;
+  max: string;
+  style: {
+    display: string;
+    props: Map<string, string>;
+    setProperty(name: string, value: string): void;
+  };
   listeners: Map<string, Array<() => void>>;
   addEventListener(type: string, listener: () => void): void;
   fire(type: string): void;
 } {
   const listeners = new Map<string, Array<() => void>>();
+  const props = new Map<string, string>();
   return {
     value: initial,
-    style: { display: "" },
+    min: "0",
+    max: "1",
+    style: {
+      display: "",
+      props,
+      setProperty(name: string, value: string): void {
+        props.set(name, value);
+      },
+    },
     listeners,
     addEventListener(type: string, listener: () => void): void {
       const list = listeners.get(type) ?? [];
@@ -1035,5 +1050,55 @@ describe("chrome-kit toggle plates (issue #350)", () => {
     void binder.toggleShowNameTags();
     expect(nametags.label).toBe("Name Tags: OFF");
     expect(nametags.plateOn).toBe(false);
+  });
+});
+
+describe("slider fill sync (issue #451)", () => {
+  it("sets --sl-fill from the storage defaults on bind", () => {
+    const volume = fakeSlider("0.8");
+    const music = fakeSlider("0.7");
+    bindSettings(
+      fakeDoc({ volume, "music-volume": music }),
+      fakeStorage(),
+    );
+    expect(volume.style.props.get("--sl-fill")).toBe("0.8");
+    expect(music.style.props.get("--sl-fill")).toBe("0.7");
+  });
+
+  it("re-syncs both fills on show() after external value changes", () => {
+    const storage = fakeStorage();
+    const volume = fakeSlider("0.8");
+    const music = fakeSlider("0.7");
+    const binder = bindSettings(
+      fakeDoc({ volume, "music-volume": music }),
+      storage,
+    );
+    storage.setItem(SETTINGS_VOLUME_KEY, "0.3");
+    storage.setItem(SETTINGS_MUSIC_VOLUME_KEY, "0.2");
+    binder.show();
+    expect(volume.value).toBe("0.3");
+    expect(volume.style.props.get("--sl-fill")).toBe("0.3");
+    expect(music.value).toBe("0.2");
+    expect(music.style.props.get("--sl-fill")).toBe("0.2");
+  });
+
+  it("updates each slider's own fill into 0..1 on input", () => {
+    const storage = fakeStorage();
+    const volume = fakeSlider("0.8");
+    const music = fakeSlider("0.7");
+    bindSettings(
+      fakeDoc({ volume, "music-volume": music }),
+      storage,
+    );
+    volume.value = "0.25";
+    volume.fire("input");
+    expect(volume.style.props.get("--sl-fill")).toBe("0.25");
+    expect(music.style.props.get("--sl-fill")).toBe("0.7");
+    music.value = "0.5";
+    music.fire("input");
+    expect(music.style.props.get("--sl-fill")).toBe("0.5");
+    volume.value = "2";
+    volume.fire("input");
+    expect(volume.style.props.get("--sl-fill")).toBe("1");
   });
 });

@@ -168,3 +168,57 @@ test("all six overlay roots centre with internal scroll containment", () => {
     assert.ok(source.includes(id), `layers.css band must carry ${id}`);
   }
 });
+
+test("slider input box layers a value-driven fill over the track art (issue #451)", () => {
+  const source = chrome();
+  const merged = ruleBodies(source, "#volume").join("\n");
+  assert.ok(merged.length >= 1, "chrome.css must keep the #volume track-art rule");
+  assert.match(merged, /slider\.track\.png/, "slider box must ride slider.track.png");
+  assert.match(merged, /linear-gradient/, "slider box must layer the cyan fill gradient over the track");
+  assert.match(
+    merged,
+    /background-color\s*:\s*transparent/,
+    "slider box bed must stay transparent so the groove reads",
+  );
+  assert.match(merged, /--sl-fill/, "slider fill width must scale with --sl-fill");
+  assert.match(merged, /184px - 48px/, "slider fill must span the (184px - 48px) thumb travel");
+  assert.match(merged, /184px 32px/, "slider track layer must keep the 184x32 art box");
+});
+
+test("slider runnable-track beds stay transparent behind the art (issue #451)", () => {
+  const source = chrome();
+  for (const selector of [
+    'input[type="range"]::-moz-range-track',
+    'input[type="range"]::-webkit-slider-runnable-track',
+  ]) {
+    const merged = ruleBodies(source, selector).join("\n");
+    assert.ok(merged.length >= 1, `chrome.css must carry a ${selector} rule`);
+    assert.match(
+      declarationValue(merged, "background-color") || "",
+      /transparent/,
+      `${selector} bed must stay transparent`,
+    );
+    assert.match(merged, /slider\.track\.png/, `${selector} must keep the track art`);
+    assert.match(merged, /184px 32px/, `${selector} must keep the 184x32 art box`);
+  }
+});
+
+test("panel card caps to the viewport with internal scroll and a bottom fade (issue #451)", () => {
+  const panelPath = path.join(ROOT, "packages", "client", "public", "components", "panel.css");
+  const source = fs.readFileSync(panelPath, "utf8");
+  const merged = ruleBodies(source, ".sl-panel").join("\n");
+  assert.ok(merged.length >= 1, "panel.css must carry a .sl-panel rule");
+  assert.match(merged, /100vh - 48px/, "panel must cap at calc(100vh - 48px)");
+  assert.match(merged, /100dvh - 48px/, "panel must cap at calc(100dvh - 48px)");
+  assert.match(declarationValue(merged, "overflow-y") || "", /auto/, "panel must scroll internally");
+  assert.match(
+    declarationValue(merged, "overscroll-behavior") || "",
+    /contain/,
+    "panel must contain overscroll",
+  );
+  for (const prop of ["-webkit-mask-image", "mask-image"]) {
+    const value = declarationValue(merged, prop) || "";
+    assert.match(value, /linear-gradient\(to bottom/, `${prop} must fade to the bottom edge`);
+    assert.match(value, /transparent/, `${prop} must fade to transparent`);
+  }
+});

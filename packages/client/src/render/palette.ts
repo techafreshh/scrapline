@@ -12,7 +12,9 @@
 // frostbite #9fd4f0 pinning hue ~207), so the grade tints rather than
 // replaces: the straight RGB segment never transits the magenta region,
 // and warm pixels desaturate toward the key colour instead of rotating
-// backwards through red and magenta (issue #457). Each row mixes only
+// backwards through red and magenta (issue #457). Warm pixels (red
+// dominates) grade with at least a 0.55 mix so orange dirt reaches
+// slate saturation; every other pixel keeps its row pull. Each row mixes only
 // partially, so the authored tileset variation (stone grey/green/blue,
 // foliage) survives while the frame still reads the theme. Kilima pulls
 // weakest (jungle
@@ -46,7 +48,11 @@ export const THEME_GRADE_HUES: Record<PaletteThemeName, number> = {
 /** Parametric grade row for one theme (the per-theme LUT entry).
  * The grade lerps each pixel in RGB toward `gradeKeyRgb` (the theme's
  * key colour); `targetHue` names the declared theme target the key
- * colour was read off, and `huePull` scales the lerp mix. */
+ * colour was read off, and `huePull` scales the lerp mix. The
+ * `satMult/satFloor/lightMult/lightMin/lightMax` fields are retained as
+ * the pinned parametric contract but intentionally not applied on the
+ * lerp path: a saturation floor would oppose the warm-band
+ * desaturation issue #457 requires (warm dirt must reach sat < 0.25). */
 export interface ThemeGradeRow {
   /** Theme key (matches the arena file name). */
   name: PaletteThemeName;
@@ -199,15 +205,43 @@ export function normalizePaletteTheme(theme: unknown): PaletteThemeName {
 export function gradeLutFor(theme: unknown): ThemeGradeRow {
   const name = normalizePaletteTheme(theme);
   if (name === "dune") {
-    return { ...THEME_GRADES.dune };
+    return {
+      ...THEME_GRADES.dune,
+      gradeKeyRgb: [...THEME_GRADES.dune.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
   if (name === "frostbite") {
-    return { ...THEME_GRADES.frostbite };
+    return {
+      ...THEME_GRADES.frostbite,
+      gradeKeyRgb: [...THEME_GRADES.frostbite.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
   if (name === "kilima") {
-    return { ...THEME_GRADES.kilima };
+    return {
+      ...THEME_GRADES.kilima,
+      gradeKeyRgb: [...THEME_GRADES.kilima.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
-  return { ...THEME_GRADES.kilima };
+  return {
+    ...THEME_GRADES.kilima,
+    gradeKeyRgb: [...THEME_GRADES.kilima.gradeKeyRgb] as [
+      number,
+      number,
+      number,
+    ],
+  };
 }
 
 /**
@@ -298,6 +332,11 @@ export function hueDistance(a: number, b: number): number {
  * source to key colour never swings through the high-R/high-B/low-G
  * magenta region, so warm pixels (orange dirt) desaturate toward slate
  * instead of rotating backwards through red and magenta (issue #457).
+ * Warm pixels (red dominates: r >= g && r > b, which also keeps
+ * achromatic greys off the warm path) grade with at least a 0.55 mix
+ * (scaled by strength) so orange dirt desaturates past sat 0.25;
+ * every other pixel keeps the row pull, and dune (0.65) / frostbite
+ * (0.85) already exceed the floor so their outputs are unchanged.
  * Pure.
  */
 export function gradePixelWithRow(
@@ -315,10 +354,14 @@ export function gradePixelWithRow(
     return [r, g, b, a];
   }
   const pull = Math.min(1, Math.max(0, row.huePull * strength));
+  // Issue #457: warm pixels get the stronger mix so orange dirt
+  // desaturates toward the key colour instead of lingering saturated.
+  const warm = r >= g && r > b;
+  const mix = warm ? Math.max(pull, 0.55 * strength) : pull;
   const [kr, kg, kb] = row.gradeKeyRgb;
-  const nr = Math.round(r + (kr - r) * pull);
-  const ng = Math.round(g + (kg - g) * pull);
-  const nb = Math.round(b + (kb - b) * pull);
+  const nr = Math.round(r + (kr - r) * mix);
+  const ng = Math.round(g + (kg - g) * mix);
+  const nb = Math.round(b + (kb - b) * mix);
   return [nr, ng, nb, a];
 }
 

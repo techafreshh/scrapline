@@ -209,23 +209,21 @@ describe("palette grade hue behavior", () => {
 });
 
 describe("kilima warm dirt never grades through magenta", () => {
-  // Pack-representative dirt browns (issue #457). [160, 112, 70] stands
-  // in for [180, 120, 70]: same warm band (hue ~28, where the old
-  // shortest-arc math wrapped backwards and parked at ~325 pink), but
-  // it grades to saturation 0.19, inside the acceptance line below —
-  // [180, 120, 70] lands at 0.253, a hair above it.
+  // Real dirt browns (issue #457): the tile-center brown [203, 129, 94]
+  // and the plan brown [180, 120, 70], plus pack-representative tans.
   const DIRT_BROWNS: Array<[number, number, number]> = [
     [168, 123, 79],
     [210, 180, 140],
-    [160, 112, 70],
+    [180, 120, 70],
+    [203, 129, 94],
   ];
   // Magenta predicate from tools/slice-sheet.js (RESIDUE_R_MIN/B_MIN/
   // G_MAX in scanChromaResidue): r > 180 && b > 180 && g < 90.
   const isMagentaResidue = (r: number, g: number, b: number): boolean =>
     r > 180 && b > 180 && g < 90;
 
-  it("kilima-graded dirt never matches the magenta predicate", () => {
-    for (const [r, g, b] of DIRT_BROWNS) {
+  it("kilima-graded dirt and sweep pixels never match the magenta predicate", () => {
+    for (const [r, g, b] of [...DIRT_BROWNS, ...SWEEP_PIXELS]) {
       const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
       expect(isMagentaResidue(nr, ng, nb)).toBe(false);
     }
@@ -249,6 +247,13 @@ describe("kilima warm dirt never grades through magenta", () => {
       const frostHue = rgbToHsl(fr, fg, fb).h;
       expect(hueDistance(frostHue, frostbiteTarget)).toBeLessThanOrEqual(30);
     }
+  });
+
+  it("gradeLutFor deep-copies the key tuple so callers cannot mutate the registry", () => {
+    const row = gradeLutFor("kilima");
+    const before = THEME_GRADES.kilima.gradeKeyRgb[0];
+    row.gradeKeyRgb[0] = 0;
+    expect(THEME_GRADES.kilima.gradeKeyRgb[0]).toBe(before);
   });
 });
 

@@ -6,13 +6,18 @@
 // module is the single palette/grade pass that tints tile and prop
 // sprites per theme (kilima dusk, dune golden, frostbite cold) at paint
 // time in the canvas-2D overlay path, applied strictly *after*
-// tileSpriteKey / propSpriteKey / padSpriteKey frame lookup. Grade targets
-// read off the shipped backdrop/sky constants (kilima haze #8a9aa8 and sky
-// top #5A6B7A pin hue 208, dune haze #e8b06a and sky top #D98A2B pin hue
-// 33, frostbite haze #9fd4f0 and sky top #3A7DD5 pin hue ~207). Each row
-// uses a partial hue pull so the grade tints rather than replaces: the
-// authored tileset variation (stone grey/green/blue, foliage) survives
-// while the frame still reads the theme. Kilima pulls weakest (jungle
+// tileSpriteKey / propSpriteKey / padSpriteKey frame lookup. Each pixel
+// lerps in RGB toward the theme's key colour (the shipped haze fills:
+// kilima #8a9aa8 pinning hue 208, dune #e8b06a pinning hue 33,
+// frostbite #9fd4f0 pinning hue ~207), so the grade tints rather than
+// replaces: the straight RGB segment never transits the magenta region,
+// and warm pixels desaturate toward the key colour instead of rotating
+// backwards through red and magenta (issue #457). Warm pixels (red
+// dominates) grade with at least a 0.55 mix so orange dirt reaches
+// slate saturation; every other pixel keeps its row pull. Each row mixes only
+// partially, so the authored tileset variation (stone grey/green/blue,
+// foliage) survives while the frame still reads the theme. Kilima pulls
+// weakest (jungle
 // keeps its greens/greys), dune moderate, frostbite strongest (it is meant
 // to read cold).
 //
@@ -40,14 +45,23 @@ export const THEME_GRADE_HUES: Record<PaletteThemeName, number> = {
   frostbite: 207,
 };
 
-/** Parametric grade row for one theme (the per-theme LUT entry). */
+/** Parametric grade row for one theme (the per-theme LUT entry).
+ * The grade lerps each pixel in RGB toward `gradeKeyRgb` (the theme's
+ * key colour); `targetHue` names the declared theme target the key
+ * colour was read off, and `huePull` scales the lerp mix. The
+ * `satMult/satFloor/lightMult/lightMin/lightMax` fields are retained as
+ * the pinned parametric contract but intentionally not applied on the
+ * lerp path: a saturation floor would oppose the warm-band
+ * desaturation issue #457 requires (warm dirt must reach sat < 0.25). */
 export interface ThemeGradeRow {
   /** Theme key (matches the arena file name). */
   name: PaletteThemeName;
-  /** Hue every graded pixel pulls toward (0-360). */
+  /** Declared hue target for the theme (0-360, pins the backdrop/sky read). */
   targetHue: number;
-  /** Shortest-arc pull toward the target in [0, 1] (1 = full retint). */
+  /** Lerp mix toward the key colour in [0, 1] (1 = full retint). */
   huePull: number;
+  /** Theme key colour in sRGB 0-255 (the haze fill per theme). */
+  gradeKeyRgb: [number, number, number];
   /** Saturation multiplier applied before the floor (keeps pack punch). */
   satMult: number;
   /** Saturation floor so near-gray pack pixels still read the theme hue. */
@@ -65,6 +79,7 @@ const KILIMA_GRADE: ThemeGradeRow = {
   name: "kilima",
   targetHue: 208,
   huePull: 0.35,
+  gradeKeyRgb: [138, 154, 168],
   satMult: 1,
   satFloor: 0.15,
   lightMult: 1,
@@ -77,6 +92,7 @@ const DUNE_GRADE: ThemeGradeRow = {
   name: "dune",
   targetHue: 33,
   huePull: 0.65,
+  gradeKeyRgb: [232, 176, 106],
   satMult: 1,
   satFloor: 0.3,
   lightMult: 1,
@@ -89,6 +105,7 @@ const FROSTBITE_GRADE: ThemeGradeRow = {
   name: "frostbite",
   targetHue: 207,
   huePull: 0.85,
+  gradeKeyRgb: [159, 212, 240],
   satMult: 1,
   satFloor: 0.4,
   lightMult: 1,
@@ -188,15 +205,43 @@ export function normalizePaletteTheme(theme: unknown): PaletteThemeName {
 export function gradeLutFor(theme: unknown): ThemeGradeRow {
   const name = normalizePaletteTheme(theme);
   if (name === "dune") {
-    return { ...THEME_GRADES.dune };
+    return {
+      ...THEME_GRADES.dune,
+      gradeKeyRgb: [...THEME_GRADES.dune.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
   if (name === "frostbite") {
-    return { ...THEME_GRADES.frostbite };
+    return {
+      ...THEME_GRADES.frostbite,
+      gradeKeyRgb: [...THEME_GRADES.frostbite.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
   if (name === "kilima") {
-    return { ...THEME_GRADES.kilima };
+    return {
+      ...THEME_GRADES.kilima,
+      gradeKeyRgb: [...THEME_GRADES.kilima.gradeKeyRgb] as [
+        number,
+        number,
+        number,
+      ],
+    };
   }
-  return { ...THEME_GRADES.kilima };
+  return {
+    ...THEME_GRADES.kilima,
+    gradeKeyRgb: [...THEME_GRADES.kilima.gradeKeyRgb] as [
+      number,
+      number,
+      number,
+    ],
+  };
 }
 
 /**
@@ -280,12 +325,19 @@ export function hueDistance(a: number, b: number): number {
 /**
  * Grade one sprite pixel toward a theme row: transparent pixels
  * (alpha under 16) and near-black outlines (max channel under 48) pass
- * through untouched, mirroring tintSoldierPixel; everything else pulls
- * along the shortest hue arc toward the row target by the row's partial
- * pull (a pull of 1 would fully replace the source hue; the shipped rows
- * all pull below 1 so authored hue variation survives) with the
- * saturation floor and lightness clamp keeping the hue read
- * well-defined. Pure.
+ * through untouched, mirroring tintSoldierPixel; everything else lerps
+ * in RGB toward the row key colour by the row's partial mix (a mix of 1
+ * would fully replace the source colour; the shipped rows all mix below
+ * 1 so authored variation survives). The straight RGB segment from
+ * source to key colour never swings through the high-R/high-B/low-G
+ * magenta region, so warm pixels (orange dirt) desaturate toward slate
+ * instead of rotating backwards through red and magenta (issue #457).
+ * Warm pixels (red dominates: r >= g && r > b, which also keeps
+ * achromatic greys off the warm path) grade with at least a 0.55 mix
+ * (scaled by strength) so orange dirt desaturates past sat 0.25;
+ * every other pixel keeps the row pull, and dune (0.65) / frostbite
+ * (0.85) already exceed the floor so their outputs are unchanged.
+ * Pure.
  */
 export function gradePixelWithRow(
   r: number,
@@ -302,16 +354,14 @@ export function gradePixelWithRow(
     return [r, g, b, a];
   }
   const pull = Math.min(1, Math.max(0, row.huePull * strength));
-  const { h, s, l } = rgbToHsl(r, g, b);
-  // Shortest-arc offset from the source hue to the target hue.
-  const arc = ((((row.targetHue - h) % 360) + 540) % 360) - 180;
-  const gradedHue = (((h + arc * pull) % 360) + 360) % 360;
-  const gradedSat = Math.min(1, Math.max(s * row.satMult, row.satFloor));
-  const gradedLight = Math.min(
-    row.lightMax,
-    Math.max(row.lightMin, l * row.lightMult),
-  );
-  const [nr, ng, nb] = hslToRgb(gradedHue, gradedSat, gradedLight);
+  // Issue #457: warm pixels get the stronger mix so orange dirt
+  // desaturates toward the key colour instead of lingering saturated.
+  const warm = r >= g && r > b;
+  const mix = warm ? Math.max(pull, 0.55 * strength) : pull;
+  const [kr, kg, kb] = row.gradeKeyRgb;
+  const nr = Math.round(r + (kr - r) * mix);
+  const ng = Math.round(g + (kg - g) * mix);
+  const nb = Math.round(b + (kb - b) * mix);
   return [nr, ng, nb, a];
 }
 

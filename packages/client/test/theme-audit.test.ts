@@ -206,8 +206,57 @@ describe("palette grade hue behavior", () => {
       );
     }
   });
+});
 
-  it("logs audit green", () => {
-    console.log("audit green");
+describe("kilima warm dirt never grades through magenta", () => {
+  // Real dirt browns (issue #457): the tile-center brown [203, 129, 94]
+  // and the plan brown [180, 120, 70], plus pack-representative tans.
+  const DIRT_BROWNS: Array<[number, number, number]> = [
+    [168, 123, 79],
+    [210, 180, 140],
+    [180, 120, 70],
+    [203, 129, 94],
+  ];
+  // Magenta predicate from tools/slice-sheet.js (RESIDUE_R_MIN/B_MIN/
+  // G_MAX in scanChromaResidue): r > 180 && b > 180 && g < 90.
+  const isMagentaResidue = (r: number, g: number, b: number): boolean =>
+    r > 180 && b > 180 && g < 90;
+
+  it("kilima-graded dirt and sweep pixels never match the magenta predicate", () => {
+    for (const [r, g, b] of [...DIRT_BROWNS, ...SWEEP_PIXELS]) {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
+      expect(isMagentaResidue(nr, ng, nb)).toBe(false);
+    }
   });
+
+  it("kilima-graded dirt reads slate/grey-green (hue 170-260 or sat < 0.25)", () => {
+    for (const [r, g, b] of DIRT_BROWNS) {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
+      const { h, s } = rgbToHsl(nr, ng, nb);
+      expect(h >= 170 && h <= 260 ? true : s < 0.25).toBe(true);
+    }
+  });
+
+  it("dune keeps dirt warmth and frostbite keeps dirt cold", () => {
+    const frostbiteTarget = hazeHue("frostbite");
+    for (const [r, g, b] of DIRT_BROWNS) {
+      const [dr, dg, db] = applyThemeGrade(r, g, b, 255, "dune");
+      const duneHue = rgbToHsl(dr, dg, db).h;
+      expect(duneHue < 60 || duneHue > 330).toBe(true);
+      const [fr, fg, fb] = applyThemeGrade(r, g, b, 255, "frostbite");
+      const frostHue = rgbToHsl(fr, fg, fb).h;
+      expect(hueDistance(frostHue, frostbiteTarget)).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it("gradeLutFor deep-copies the key tuple so callers cannot mutate the registry", () => {
+    const row = gradeLutFor("kilima");
+    const before = THEME_GRADES.kilima.gradeKeyRgb[0];
+    row.gradeKeyRgb[0] = 0;
+    expect(THEME_GRADES.kilima.gradeKeyRgb[0]).toBe(before);
+  });
+});
+
+it("logs audit green", () => {
+  console.log("audit green");
 });

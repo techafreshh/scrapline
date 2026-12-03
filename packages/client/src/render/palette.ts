@@ -127,10 +127,14 @@ const DECOR_FAMILY = "decor" + ".";
 
 /**
  * Per-family atlas tint strengths in [0, 1]: scales the row hue pull
- * for the `tile.` / `prop.` / `pad.` / `decor.` families. Tiles carry
- * the full retint (they tile the whole playfield); props, pads, and
- * dressing keep a breath of pack identity while still landing inside
- * the cohesion gate.
+ * for the `tile.` / `prop.` / `pad.` / `decor.` families. Tiles apply
+ * the row pull at full strength (they tile the whole playfield); props,
+ * pads, and dressing scale to 0.95 for a breath of pack identity. Every
+ * row is itself a partial pull, so the effective pull
+ * (`row.huePull * strength` in gradePixelWithRow) stays below 1 and
+ * authored variation survives. Only frostbite holds the tight 30-degree
+ * gate; kilima intentionally preserves hue spread instead (see the
+ * kilima spread gate in the theme-audit suite).
  */
 export const ATLAS_TINT: Record<string, number> = {
   [TILE_FAMILY]: 1,

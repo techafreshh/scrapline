@@ -88,6 +88,28 @@ describe("palette grade export contract", () => {
     expect(frostbite.huePull).toBeLessThan(1);
   });
 
+  it("documents tiles as full strength of a partial pull with the kilima spread exception", () => {
+    const source = readFileSync(
+      join(__dirname, "..", "src", "render", "palette.ts"),
+      "utf8",
+    );
+    const tintRegion = source.slice(
+      source.indexOf("Per-family atlas tint strengths"),
+    );
+    expect(tintRegion).toContain("partial pull");
+    expect(tintRegion).toContain("full strength");
+    expect(tintRegion).not.toContain("full retint");
+    expect(tintRegion).not.toContain("cohesion gate");
+    expect(tintRegion).toContain("kilima");
+    expect(tintRegion).toContain("spread");
+    expect(tintRegion).toContain("frostbite");
+    expect(tintRegion).toContain("30");
+    // Tile path is provably partial: strength 1 scales a partial row pull.
+    expect(
+      gradeLutFor("kilima").huePull * atlasTintFor("tile.kilima.solid"),
+    ).toBeLessThan(1);
+  });
+
   it("carries per-family atlas tint strengths", () => {
     expect(Object.keys(ATLAS_TINT).length).toBeGreaterThanOrEqual(3);
     expect(atlasTintFor("tile.kilima.solid")).toBeGreaterThan(0);

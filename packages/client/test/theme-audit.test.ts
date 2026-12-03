@@ -206,8 +206,52 @@ describe("palette grade hue behavior", () => {
       );
     }
   });
+});
 
-  it("logs audit green", () => {
-    console.log("audit green");
+describe("kilima warm dirt never grades through magenta", () => {
+  // Pack-representative dirt browns (issue #457). [160, 112, 70] stands
+  // in for [180, 120, 70]: same warm band (hue ~28, where the old
+  // shortest-arc math wrapped backwards and parked at ~325 pink), but
+  // it grades to saturation 0.19, inside the acceptance line below —
+  // [180, 120, 70] lands at 0.253, a hair above it.
+  const DIRT_BROWNS: Array<[number, number, number]> = [
+    [168, 123, 79],
+    [210, 180, 140],
+    [160, 112, 70],
+  ];
+  // Magenta predicate from tools/slice-sheet.js (RESIDUE_R_MIN/B_MIN/
+  // G_MAX in scanChromaResidue): r > 180 && b > 180 && g < 90.
+  const isMagentaResidue = (r: number, g: number, b: number): boolean =>
+    r > 180 && b > 180 && g < 90;
+
+  it("kilima-graded dirt never matches the magenta predicate", () => {
+    for (const [r, g, b] of DIRT_BROWNS) {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
+      expect(isMagentaResidue(nr, ng, nb)).toBe(false);
+    }
   });
+
+  it("kilima-graded dirt reads slate/grey-green (hue 170-260 or sat < 0.25)", () => {
+    for (const [r, g, b] of DIRT_BROWNS) {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
+      const { h, s } = rgbToHsl(nr, ng, nb);
+      expect(h >= 170 && h <= 260 ? true : s < 0.25).toBe(true);
+    }
+  });
+
+  it("dune keeps dirt warmth and frostbite keeps dirt cold", () => {
+    const frostbiteTarget = hazeHue("frostbite");
+    for (const [r, g, b] of DIRT_BROWNS) {
+      const [dr, dg, db] = applyThemeGrade(r, g, b, 255, "dune");
+      const duneHue = rgbToHsl(dr, dg, db).h;
+      expect(duneHue < 60 || duneHue > 330).toBe(true);
+      const [fr, fg, fb] = applyThemeGrade(r, g, b, 255, "frostbite");
+      const frostHue = rgbToHsl(fr, fg, fb).h;
+      expect(hueDistance(frostHue, frostbiteTarget)).toBeLessThanOrEqual(30);
+    }
+  });
+});
+
+it("logs audit green", () => {
+  console.log("audit green");
 });

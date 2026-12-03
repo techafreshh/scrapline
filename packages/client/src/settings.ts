@@ -544,6 +544,65 @@ function renderMusic(doc: Document, volume: number): void {
   }
 }
 
+/**
+ * Sync the value-driven fill layer behind the native thumb: the slider
+ * track art is the control background, so the cyan fill width must meet
+ * the thumb's leading edge at `value * (width - thumb)`. Missing or
+ * style-less elements are no-ops (the fake-doc guard idiom).
+ */
+function syncRangeFill(el: unknown): void {
+  const slider = asSlider(el);
+  if (slider === null) {
+    return;
+  }
+  const surface = el as {
+    min?: unknown;
+    max?: unknown;
+    value?: unknown;
+    style?: unknown;
+  };
+  const toNumber = (raw: unknown, fallback: number): number => {
+    const n =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string"
+          ? Number(raw)
+          : Number.NaN;
+    return Number.isFinite(n) ? (n as number) : fallback;
+  };
+  const min = toNumber(surface.min, 0);
+  const max = toNumber(surface.max, 1);
+  const current = toNumber(surface.value, min);
+  const span = max - min;
+  let fraction = span > 0 ? (current - min) / span : 0;
+  if (!Number.isFinite(fraction)) {
+    fraction = 0;
+  }
+  if (fraction < 0) {
+    fraction = 0;
+  }
+  if (fraction > 1) {
+    fraction = 1;
+  }
+  const style = surface.style;
+  if (typeof style !== "object" || style === null) {
+    return;
+  }
+  const set = (style as { setProperty?: unknown }).setProperty;
+  if (typeof set !== "function") {
+    return;
+  }
+  try {
+    (set as (name: string, value: string) => void).call(
+      style as object,
+      "--sl-fill",
+      String(fraction),
+    );
+  } catch {
+    // Style shims without setProperty: the track art still renders.
+  }
+}
+
 /** Write the toggle label: the inner `.toggle-text` when the chrome-kit
  * row markup is present, else the button text itself (fake-doc shape). */
 function renderToggleLabel(button: ButtonLike, text: string): void {
@@ -783,8 +842,10 @@ export function bindSettings(
     show(): void {
       binder.volume = loadVolume(storage);
       render(doc, binder.volume);
+      syncRangeFill(doc.getElementById("volume"));
       binder.music = loadMusicVolume(storage);
       renderMusic(doc, binder.music);
+      syncRangeFill(doc.getElementById("music-volume"));
       binder.fullscreen = loadFullscreen(storage);
       renderFullscreen(doc, binder.fullscreen);
       binder.quality = loadQuality(storage);
@@ -831,18 +892,22 @@ export function bindSettings(
   const slider = asSlider(doc.getElementById("volume"));
   if (slider !== null) {
     slider.value = String(binder.volume);
+    syncRangeFill(doc.getElementById("volume"));
     slider.addEventListener("input", () => {
       binder.volume = parseVolume(slider.value);
       saveVolume(storage, binder.volume);
+      syncRangeFill(slider);
     });
   }
 
   const musicSlider = asSlider(doc.getElementById("music-volume"));
   if (musicSlider !== null) {
     musicSlider.value = String(binder.music);
+    syncRangeFill(doc.getElementById("music-volume"));
     musicSlider.addEventListener("input", () => {
       binder.music = parseMusicVolume(musicSlider.value);
       saveMusicVolume(storage, binder.music);
+      syncRangeFill(musicSlider);
     });
   }
 
@@ -911,6 +976,8 @@ export function bindSettings(
 
   render(doc, binder.volume);
   renderMusic(doc, binder.music);
+  syncRangeFill(doc.getElementById("volume"));
+  syncRangeFill(doc.getElementById("music-volume"));
   renderFullscreen(doc, binder.fullscreen);
   renderQuality(doc, binder.quality);
   renderShake(doc, binder.shake);

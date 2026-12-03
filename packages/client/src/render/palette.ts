@@ -1,17 +1,20 @@
-// Cohesion palette retint per theme (issue #268).
+// Theme grade tint per theme (issues #268, #450).
 //
 // Raw Kenney pack hues (green-heavy platformer tiles, saturated prop/pad
 // cards) clash with the per-theme graded backdrops and sky grades, so
 // tile/prop zones read as mismatched hue bands against the backdrop. This
-// module is the single palette/grade pass that retints tile and prop
+// module is the single palette/grade pass that tints tile and prop
 // sprites per theme (kilima dusk, dune golden, frostbite cold) at paint
 // time in the canvas-2D overlay path, applied strictly *after*
 // tileSpriteKey / propSpriteKey / padSpriteKey frame lookup. Grade targets
 // read off the shipped backdrop/sky constants (kilima haze #8a9aa8 and sky
 // top #5A6B7A pin hue 208, dune haze #e8b06a and sky top #D98A2B pin hue
-// 33, frostbite haze #9fd4f0 and sky top #3A7DD5 pin hue ~207), so graded
-// sprite pixels average within the 30-degree cohesion gate against the
-// sampled backdrop zone by construction.
+// 33, frostbite haze #9fd4f0 and sky top #3A7DD5 pin hue ~207). Each row
+// uses a partial hue pull so the grade tints rather than replaces: the
+// authored tileset variation (stone grey/green/blue, foliage) survives
+// while the frame still reads the theme. Kilima pulls weakest (jungle
+// keeps its greens/greys), dune moderate, frostbite strongest (it is meant
+// to read cold).
 //
 // DOM/Pixi-free: every helper takes plain numbers and strings, so the
 // module stays unit-testable under node like render/soldier.ts. Image
@@ -57,37 +60,37 @@ export interface ThemeGradeRow {
   lightMax: number;
 }
 
-/** kilima grade: full pull to slate-dusk 208 (matches haze #8a9aa8). */
+/** kilima grade: weak tint toward slate-dusk 208 (jungle keeps greens/greys). */
 const KILIMA_GRADE: ThemeGradeRow = {
   name: "kilima",
   targetHue: 208,
-  huePull: 1,
+  huePull: 0.35,
   satMult: 1,
-  satFloor: 0.55,
+  satFloor: 0.15,
   lightMult: 1,
   lightMin: 0.32,
   lightMax: 0.72,
 };
 
-/** dune grade: full pull to golden 33 (matches haze #e8b06a). */
+/** dune grade: moderate tint toward golden 33 (matches haze #e8b06a). */
 const DUNE_GRADE: ThemeGradeRow = {
   name: "dune",
   targetHue: 33,
-  huePull: 1,
+  huePull: 0.65,
   satMult: 1,
-  satFloor: 0.55,
+  satFloor: 0.3,
   lightMult: 1,
   lightMin: 0.32,
   lightMax: 0.72,
 };
 
-/** frostbite grade: full pull to cold 207 (between haze and sky top). */
+/** frostbite grade: strong tint toward cold 207 (meant to read cold). */
 const FROSTBITE_GRADE: ThemeGradeRow = {
   name: "frostbite",
   targetHue: 207,
-  huePull: 1,
+  huePull: 0.85,
   satMult: 1,
-  satFloor: 0.55,
+  satFloor: 0.4,
   lightMult: 1,
   lightMin: 0.32,
   lightMax: 0.72,
@@ -274,8 +277,10 @@ export function hueDistance(a: number, b: number): number {
  * Grade one sprite pixel toward a theme row: transparent pixels
  * (alpha under 16) and near-black outlines (max channel under 48) pass
  * through untouched, mirroring tintSoldierPixel; everything else pulls
- * along the shortest hue arc toward the row target (full retint at pull
- * 1) with the saturation floor and lightness clamp keeping the hue read
+ * along the shortest hue arc toward the row target by the row's partial
+ * pull (a pull of 1 would fully replace the source hue; the shipped rows
+ * all pull below 1 so authored hue variation survives) with the
+ * saturation floor and lightness clamp keeping the hue read
  * well-defined. Pure.
  */
 export function gradePixelWithRow(

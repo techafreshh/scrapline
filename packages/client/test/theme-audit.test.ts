@@ -1,7 +1,8 @@
-// Cohesion palette retint per theme (issue #268): the single
-// palette/grade pass retints pack sprites per theme (kilima dusk, dune
-// golden, frostbite cold) so no mismatched hue zones survive, while the
-// v4 cohesion audit stays green. DOM-free.
+// Theme grade tint per theme (issues #268, #450): the single
+// palette/grade pass tints pack sprites per theme (kilima dusk, dune
+// golden, frostbite cold) with a partial pull so authored tileset
+// variation survives, while frostbite still reads cold and dune still
+// reads warm. DOM-free.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -69,6 +70,24 @@ describe("palette grade export contract", () => {
     }
   });
 
+  it("pins kilima to a weak tint that preserves authored hues", () => {
+    const row = gradeLutFor("kilima");
+    expect(row.huePull).toBeGreaterThanOrEqual(0.3);
+    expect(row.huePull).toBeLessThanOrEqual(0.45);
+    expect(row.satFloor).toBeLessThanOrEqual(0.25);
+  });
+
+  it("pins dune to a moderate pull and frostbite to the strongest pull below full", () => {
+    const kilima = gradeLutFor("kilima");
+    const dune = gradeLutFor("dune");
+    const frostbite = gradeLutFor("frostbite");
+    expect(dune.huePull).toBeGreaterThanOrEqual(0.5);
+    expect(dune.huePull).toBeLessThanOrEqual(0.75);
+    expect(frostbite.huePull).toBeGreaterThan(dune.huePull);
+    expect(frostbite.huePull).toBeGreaterThan(kilima.huePull);
+    expect(frostbite.huePull).toBeLessThan(1);
+  });
+
   it("carries per-family atlas tint strengths", () => {
     expect(Object.keys(ATLAS_TINT).length).toBeGreaterThanOrEqual(3);
     expect(atlasTintFor("tile.kilima.solid")).toBeGreaterThan(0);
@@ -77,17 +96,75 @@ describe("palette grade export contract", () => {
   });
 });
 
-describe("palette grade hue cohesion", () => {
-  for (const theme of ["kilima", "dune", "frostbite"] as const) {
-    it(`grades every sweep pixel within 30 hue degrees on ${theme}`, () => {
-      const target = hazeHue(theme);
-      for (const [r, g, b] of SWEEP_PIXELS) {
-        const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, theme);
-        const graded = rgbToHsl(nr, ng, nb).h;
-        expect(hueDistance(graded, target)).toBeLessThanOrEqual(30);
-      }
+describe("palette grade hue behavior", () => {
+  it("preserves tileset hue spread on kilima (tints, does not flatten)", () => {
+    // Two greens, a tan, a red, and a slate-blue from the sweep set:
+    // authored stone/foliage variation the grade must not collapse.
+    const spreadPixels: Array<[number, number, number]> = [
+      [74, 160, 90],
+      [46, 139, 87],
+      [168, 123, 79],
+      [180, 60, 60],
+      [90, 110, 150],
+    ];
+    const graded = spreadPixels.map(([r, g, b]) => {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "kilima");
+      return rgbToHsl(nr, ng, nb).h;
     });
-  }
+    let spread = 0;
+    for (let i = 0; i < graded.length; i += 1) {
+      for (let j = i + 1; j < graded.length; j += 1) {
+        spread = Math.max(spread, hueDistance(graded[i], graded[j]));
+      }
+    }
+    expect(spread).toBeGreaterThan(25);
+    // At least three hues still read as distinct colours (>25 degrees
+    // apart pairwise), so the arena is not one flattened hue.
+    const kept: number[] = [];
+    for (const hue of graded) {
+      if (kept.every((other) => hueDistance(hue, other) > 25)) {
+        kept.push(hue);
+      }
+    }
+    expect(kept.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("grades every sweep pixel within 30 hue degrees on frostbite", () => {
+    const target = hazeHue("frostbite");
+    for (const [r, g, b] of SWEEP_PIXELS) {
+      const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "frostbite");
+      const hue = rgbToHsl(nr, ng, nb).h;
+      expect(hueDistance(hue, target)).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it("pulls dune sweep pixels toward golden 33 without losing the dune read", () => {
+    const duneTarget = hazeHue("dune");
+    const meanDist = (graded: boolean, target: number): number => {
+      const hues = SWEEP_PIXELS.map(([r, g, b]) => {
+        if (!graded) {
+          return rgbToHsl(r, g, b).h;
+        }
+        const [nr, ng, nb] = applyThemeGrade(r, g, b, 255, "dune");
+        return rgbToHsl(nr, ng, nb).h;
+      });
+      return (
+        hues.reduce((sum, hue) => sum + hueDistance(hue, target), 0) /
+        hues.length
+      );
+    };
+    // Directional: the grade moves the sweep set closer to dune gold.
+    expect(meanDist(true, duneTarget)).toBeLessThan(
+      meanDist(false, duneTarget),
+    );
+    // Still reads dune: closer to the dune target than to the others.
+    expect(meanDist(true, duneTarget)).toBeLessThan(
+      meanDist(true, hazeHue("kilima")),
+    );
+    expect(meanDist(true, duneTarget)).toBeLessThan(
+      meanDist(true, hazeHue("frostbite")),
+    );
+  });
 
   it("keeps transparent and outline pixels ungraded", () => {
     expect(applyThemeGrade(74, 160, 90, 0, "dune")).toEqual([74, 160, 90, 0]);

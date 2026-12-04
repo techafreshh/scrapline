@@ -6,22 +6,36 @@ import { MATCH_SCORE_LIMIT } from "../../core/src/constants";
 import { backdropPaletteFor } from "../src/view/backdrop";
 import { soldierAccentFor } from "../src/view/soldier";
 import {
+  MAP_DESCRIPTIONS,
+  MAP_DISPLAY_NAMES,
   MENU_CHIP_ID,
   MENU_FLAME_ID,
+  MENU_HERO_ART_SRC,
+  MENU_HERO_IMG_ID,
   MENU_HOVER_AMPLITUDE_PX,
   MENU_HOVER_PERIOD_MS,
+  MENU_PAINT_ID,
+  MENU_PARALLAX_MAX_PX,
+  MENU_SCENE_ART_SRC,
+  MENU_SCENE_DESC_ID,
   MENU_SCENE_ID,
+  MENU_SCENE_TITLE_ID,
   MENU_SOLDIER_ID,
   bindMenuScene,
+  ensureMenuPaint,
   ensureMenuScene,
   ensureQuickPlayChip,
   formatQuickPlaySummary,
   isMenuVisible,
+  mapDescriptionFor,
+  mapDisplayNameFor,
   menuHoverOffsetY,
+  menuParallaxFor,
   menuSoldierScreenY,
   menuTimeMinutes,
   readMenuConfig,
   updateQuickPlayChip,
+  updateSceneTitle,
   type SetupStorage,
 } from "../src/menu/scene";
 
@@ -370,5 +384,142 @@ describe("scene DOM", () => {
       backdropPaletteFor("kilima").hazeCss,
     );
     expect(soldierAccentFor(0)).not.toBe(soldierAccentFor(1));
+  });
+});
+
+describe("painted scene titles (issue #462)", () => {
+  it("names every arena with a Skyscrap-style display name", () => {
+    expect(MAP_DISPLAY_NAMES.kilima).toBe("Kilima Outpost");
+    expect(mapDisplayNameFor("kilima")).toBe("Kilima Outpost");
+    expect(mapDisplayNameFor("DUNE")).toBe("Dune Refinery");
+    expect(mapDisplayNameFor(" frostbite ")).toBe("Frostbite Station");
+  });
+
+  it("falls back to the kilima display name for unknown maps", () => {
+    expect(mapDisplayNameFor("arena2")).toBe("Kilima Outpost");
+    expect(mapDisplayNameFor(undefined)).toBe("Kilima Outpost");
+    expect(mapDisplayNameFor(null)).toBe("Kilima Outpost");
+  });
+
+  it("describes every arena in one line with a kilima fallback", () => {
+    for (const map of ["kilima", "dune", "frostbite"] as const) {
+      const line = mapDescriptionFor(map);
+      expect(line).toBe(MAP_DESCRIPTIONS[map]);
+      expect(line.length).toBeGreaterThan(0);
+    }
+    expect(mapDescriptionFor("arena2")).toBe(MAP_DESCRIPTIONS.kilima);
+    expect(mapDescriptionFor(undefined)).toBe(MAP_DESCRIPTIONS.kilima);
+  });
+
+  it("repaints the title block from the live map", () => {
+    const { doc, els } = makeDoc({});
+    const title = makeEl("h2", MENU_SCENE_TITLE_ID);
+    const desc = makeEl("p", MENU_SCENE_DESC_ID);
+    (els["menu"] as FakeEl).appendChild(title);
+    (els["menu"] as FakeEl).appendChild(desc);
+    expect(updateSceneTitle(doc as unknown as Document, "dune")).toBe(
+      "Dune Refinery",
+    );
+    expect(title.textContent).toBe("Dune Refinery");
+    expect(desc.textContent).toBe(MAP_DESCRIPTIONS.dune);
+    expect(updateSceneTitle(doc as unknown as Document, "arena2")).toBe(
+      "Kilima Outpost",
+    );
+    expect(title.textContent).toBe("Kilima Outpost");
+  });
+
+  it("reads the display name when the title nodes are absent", () => {
+    const { doc } = makeDoc({});
+    expect(updateSceneTitle(doc as unknown as Document, "frostbite")).toBe(
+      "Frostbite Station",
+    );
+  });
+
+  it("refreshes the title alongside the chip on binder refresh", () => {
+    const harness = makeDoc({ botsText: "5", tierPressed: "normal", mapPressed: "dune" });
+    const title = makeEl("h2", MENU_SCENE_TITLE_ID);
+    const desc = makeEl("p", MENU_SCENE_DESC_ID);
+    (harness.els["menu"] as FakeEl).appendChild(title);
+    (harness.els["menu"] as FakeEl).appendChild(desc);
+    const binder = bindMenuScene(
+      harness.doc as unknown as Document,
+      fakeStorage(),
+    );
+    try {
+      binder.refresh();
+      expect(title.textContent).toBe("Dune Refinery");
+      expect(desc.textContent).toBe(MAP_DESCRIPTIONS.dune);
+    } finally {
+      binder.stop();
+    }
+  });
+});
+
+describe("painted scene layers (issue #462)", () => {
+  it("pins the paint and hero art sources", () => {
+    expect(MENU_PAINT_ID).toBe("menu-paint");
+    expect(MENU_HERO_IMG_ID).toBe("menu-hero-img");
+    expect(MENU_SCENE_ART_SRC).toBe("./assets/ui/menu-scene.jpg");
+    expect(MENU_HERO_ART_SRC).toBe(
+      "./assets/atlas/characters/soldier_jump.png",
+    );
+  });
+
+  it("builds the paint container with two art layers idempotently", () => {
+    const { doc } = makeDoc({});
+    const first = ensureMenuPaint(doc as unknown as Document);
+    expect(first).not.toBeNull();
+    const second = ensureMenuPaint(doc as unknown as Document);
+    expect(second).toBe(first);
+    const byId = (id: string): FakeEl | null =>
+      (doc as unknown as { getElementById(id: string): FakeEl | null }).getElementById(id);
+    expect(byId(MENU_PAINT_ID)).not.toBeNull();
+  });
+
+  it("carries the hero portrait inside the hovering soldier", () => {
+    const { doc } = makeDoc({});
+    ensureMenuScene(doc as unknown as Document, "kilima");
+    const byId = (id: string): FakeEl | null =>
+      (doc as unknown as { getElementById(id: string): FakeEl | null }).getElementById(id);
+    const hero = byId(MENU_HERO_IMG_ID);
+    expect(hero).not.toBeNull();
+    expect((hero as FakeEl).getAttribute("data-src")).toBe(MENU_HERO_ART_SRC);
+  });
+});
+
+describe("pointer parallax (issue #462)", () => {
+  it("pins the travel cap", () => {
+    expect(MENU_PARALLAX_MAX_PX).toBe(14);
+  });
+
+  it("centres to zero drift", () => {
+    const rect = { left: 0, top: 0, width: 1280, height: 720 };
+    const at = menuParallaxFor(640, 360, rect);
+    expect(at.x).toBeCloseTo(0, 10);
+    expect(at.y).toBeCloseTo(0, 10);
+  });
+
+  it("reaches the cap at the corners and clamps outside", () => {
+    const rect = { left: 0, top: 0, width: 1280, height: 720 };
+    const corner = menuParallaxFor(0, 0, rect);
+    expect(corner.x).toBeCloseTo(-MENU_PARALLAX_MAX_PX, 10);
+    expect(corner.y).toBeCloseTo(-MENU_PARALLAX_MAX_PX, 10);
+    const far = menuParallaxFor(-5000, 9000, rect);
+    expect(Math.abs(far.x)).toBeLessThanOrEqual(MENU_PARALLAX_MAX_PX);
+    expect(Math.abs(far.y)).toBeLessThanOrEqual(MENU_PARALLAX_MAX_PX);
+  });
+
+  it("reads zero for degenerate rects and non-finite inputs", () => {
+    const rect = { left: 0, top: 0, width: 1280, height: 720 };
+    expect(menuParallaxFor(640, 360, null)).toEqual({ x: 0, y: 0 });
+    expect(menuParallaxFor(640, 360, { left: 0, top: 0, width: 0, height: 720 })).toEqual({
+      x: 0,
+      y: 0,
+    });
+    expect(menuParallaxFor(Number.NaN, 360, rect)).toEqual({ x: 0, y: 0 });
+    expect(menuParallaxFor(640, "high" as unknown as number, rect)).toEqual({
+      x: 0,
+      y: 0,
+    });
   });
 });

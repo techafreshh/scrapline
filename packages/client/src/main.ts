@@ -929,6 +929,10 @@ void Promise.allSettled([createRenderer(canvas).then(
     // Canvas2d fallback unavailable (no 2d context): still drop the
     // loading screen so the failure surfaces instead of hanging.
     revealCanvas();
+    // Painted-menu gate (issue #462): the reveal above unhides the
+    // canvas unconditionally, so re-hide it when the menu owns the
+    // screen (plain load) and keep it for auto-joined matches.
+    syncMenuCanvas();
   },
 );
 
@@ -945,6 +949,37 @@ let hudFrame = 0;
 
 const menu = document.getElementById("menu");
 const playButton = document.getElementById("play");
+
+/**
+ * Painted-menu canvas gate (issue #462): no live-game render sits
+ * behind the menu. The menu scene is a full-bleed painted plate, so the
+ * canvas hides while the menu owns the screen and returns for matches.
+ * Every show/hide path funnels through menu.style.display, so one
+ * observer keeps the canvas in sync with no per-path edits.
+ */
+function syncMenuCanvas(): void {
+  try {
+    if (!(menu instanceof HTMLElement)) {
+      return;
+    }
+    if (!(canvas instanceof HTMLCanvasElement)) {
+      return;
+    }
+    canvas.style.visibility = menu.style.display === "none" ? "visible" : "hidden";
+  } catch {
+    // Visibility sync best-effort: the menu still shows.
+  }
+}
+try {
+  if (menu instanceof HTMLElement && typeof MutationObserver !== "undefined") {
+    const menuWatcher = new MutationObserver(() => {
+      syncMenuCanvas();
+    });
+    menuWatcher.observe(menu, { attributes: true, attributeFilter: ["style"] });
+  }
+} catch {
+  // Observer optional: the boot sync below still lands.
+}
 
 /**
  * Cached shake comfort multiplier: frame() runs at 60 Hz, so the

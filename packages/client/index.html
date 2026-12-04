@@ -101,39 +101,35 @@
         pointer-events: none;
         z-index: 0;
       }
+      /* Painted-scene hero (issue #462): the ME-08 jet-frame soldier at
+        ~40% of the stage height on the right; the hover loop in
+        menu/scene.ts keeps driving translate(-50%, offsetY). */
       #menu-soldier {
         position: absolute;
-        left: 50%;
-        top: 30%;
-        width: 30px;
-        height: 62px;
-        margin-left: -15px;
-        border-radius: 7px;
-        background: var(--color-cyan);
-        border: 2px solid rgba(248, 250, 252, 0.9);
-        box-shadow: var(--shadow-glow), var(--shadow-lift); /* hero glow (issue #311) */
+        left: auto;
+        right: 2%;
+        top: 6%;
+        height: 42%;
+        aspect-ratio: 80 / 110;
+        background: transparent;
+        border: 0;
+        filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
         transform: translate(-50%, 0);
         will-change: transform;
       }
-      #menu-soldier::before {
-        content: "";
-        position: absolute;
-        left: var(--spacing-4);
-        right: var(--spacing-4);
-        top: var(--spacing-8);
-        height: 8px;
-        border-radius: 4px;
-        background: var(--color-text);
-        opacity: 0.95;
+      #menu-hero-img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        image-rendering: pixelated;
       }
       #menu-flame {
         position: absolute;
-        left: 50%;
-        top: 100%;
-        width: 16px;
-        height: 20px;
-        margin-left: -8px;
-        margin-top: 2px;
+        left: 30%;
+        top: 96%;
+        width: 22%;
+        aspect-ratio: 16 / 20;
         border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
         background: radial-gradient(circle at 50% 20%, var(--color-flame-hi) 0%, var(--color-flame-mid) 55%, var(--color-flame-lo) 100%);
         opacity: 0.85;
@@ -1046,6 +1042,7 @@
       <canvas id="game"></canvas>
       <div id="loading">Loading... 0%<div id="loading-bar"></div></div>
       <div id="menu" class="menu-root">
+        <div id="menu-paint" class="menu-paint" aria-hidden="true"><img class="menu-paint-layer menu-paint-sky" data-src="./assets/ui/menu-scene.jpg" alt="" /><img class="menu-paint-layer menu-paint-mid" data-src="./assets/ui/menu-scene.jpg" alt="" /></div>
         <div class="menu-scrim" aria-hidden="true"></div>
         <div class="menu-grid">
         <div class="sl-panel menu-column">
@@ -1096,14 +1093,18 @@
         </div>
         </div>
         <div class="menu-stage">
-        <div id="menu-scene" aria-hidden="true"><div id="menu-soldier"><div id="menu-flame"></div></div></div>
+        <div id="menu-scene" aria-hidden="true"><div id="menu-soldier"><img id="menu-hero-img" class="menu-hero-img" data-src="./assets/atlas/characters/soldier_jump.png" alt="" /><div id="menu-flame"></div></div></div>
+        <div class="menu-scene-head">
+        <h2 id="menu-scene-title" class="menu-scene-title">Kilima Outpost</h2>
+        <p id="menu-scene-desc" class="menu-scene-desc">Dusk-savanna ruins strung with cranes and acacias.</p>
+        </div>
         <div class="carousel-shell">
         <div id="map-carousel" role="listbox" aria-label="Choose arena">
         <div class="carousel-row">
         <button id="carousel-prev" class="carousel-arrow" type="button" aria-label="Previous arena"><span class="carousel-glyph" aria-hidden="true"><img class="carousel-glyph-img" data-src="./assets/atlas/icons/glyph-chev-left.png" alt="Previous arena"></span></button>
-          <button class="map-card selected" data-map-card="kilima" aria-pressed="true" role="option" aria-selected="true" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">kilima</span><span class="map-best"></span></button>
-          <button class="map-card" data-map-card="dune" aria-pressed="false" role="option" aria-selected="false" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">dune</span><span class="map-best"></span></button>
-          <button class="map-card" data-map-card="frostbite" aria-pressed="false" role="option" aria-selected="false" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">frostbite</span><span class="map-best"></span></button>
+          <button class="map-card selected" data-map-card="kilima" aria-pressed="true" role="option" aria-selected="true" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">Kilima Outpost</span><span class="map-best"></span></button>
+          <button class="map-card" data-map-card="dune" aria-pressed="false" role="option" aria-selected="false" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">Dune Refinery</span><span class="map-best"></span></button>
+          <button class="map-card" data-map-card="frostbite" aria-pressed="false" role="option" aria-selected="false" type="button"><canvas class="map-thumb" width="192" height="96"></canvas><span class="map-name">Frostbite Station</span><span class="map-best"></span></button>
         <button id="carousel-next" class="carousel-arrow" type="button" aria-label="Next arena"><span class="carousel-glyph" aria-hidden="true"><img class="carousel-glyph-img" data-src="./assets/atlas/icons/glyph-chev-right.png" alt="Next arena"></span></button>
         </div>
         <div id="carousel-dots" role="group" aria-label="Choose arena">

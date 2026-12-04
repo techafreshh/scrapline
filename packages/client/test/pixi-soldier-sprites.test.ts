@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createCamera } from "../src/renderer/camera";
 import {
+  pixiSoldierCacheKey,
   syncFramePlayers,
   syncPlayerSpriteTextures,
   type Frame,
@@ -454,6 +455,41 @@ describe("pixi decode-miss fallback (issue #281)", () => {
   });
 });
 
+describe("pixi soldier cache key (issue #467)", () => {
+  it("shares one key for authored soldier cards across player indices", () => {
+    expect(pixiSoldierCacheKey("soldier.run.0", 0, false)).toBe(
+      pixiSoldierCacheKey("soldier.run.0", 3, false),
+    );
+    expect(pixiSoldierCacheKey("soldier.run.0", 0, false)).toBe(
+      "soldier.run.0|authored|tint",
+    );
+  });
+
+  it("keeps hurt/tint slots distinct for authored soldier cards", () => {
+    expect(pixiSoldierCacheKey("soldier.run.0", 0, true)).toBe(
+      "soldier.run.0|authored|hurt",
+    );
+    expect(pixiSoldierCacheKey("soldier.run.0", 0, true)).not.toBe(
+      pixiSoldierCacheKey("soldier.run.0", 0, false),
+    );
+  });
+
+  it("keeps bot keys per-index so roster tints never share a texture", () => {
+    expect(pixiSoldierCacheKey("adventurer.run.1", 1, false)).not.toBe(
+      pixiSoldierCacheKey("adventurer.run.1", 2, false),
+    );
+    expect(pixiSoldierCacheKey("adventurer.run.1", 1, false)).toBe(
+      "adventurer.run.1|1|tint",
+    );
+    expect(pixiSoldierCacheKey("adventurer.run.1", 1, false)).not.toContain(
+      "authored",
+    );
+    expect(pixiSoldierCacheKey("adventurer.run.1", 1, true)).not.toBe(
+      pixiSoldierCacheKey("adventurer.run.1", 1, false),
+    );
+  });
+});
+
 describe("pixi sprite probe surface", () => {
   it("publishes one live texture per player", () => {
     installWindow();
@@ -545,6 +581,9 @@ describe("pixi backend sprite wiring (source)", () => {
     expect(body).toContain("CHARACTER_H");
     expect(body).not.toContain('sprite["width"] = p.w');
     expect(body).not.toContain('sprite["height"] = p.h');
+    // Shared authored slot (issue #467): the upload key derives from
+    // the shared helper instead of re-inlining the per-index template.
+    expect(body).toContain("pixiSoldierCacheKey");
   });
 
   it("carries the card key on the node overlay", () => {

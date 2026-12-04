@@ -520,8 +520,13 @@ describe("pixi bot card wiring (source)", () => {
     expect(body).toContain("setVectorBodyVisible(children, true)");
     expect(body).toContain("CHARACTER_W");
     expect(body).toContain("CHARACTER_H");
-    expect(body).toContain('"hurt"');
-    expect(body).toContain('"tint"');
+    // Shared authored slot (issue #467): the upload key derives from
+    // the shared helper instead of re-inlining the per-index template;
+    // the hurt/tint slots live in the helper now.
+    expect(body).toContain("pixiSoldierCacheKey");
+    const keyBody = bodyOf("pixiSoldierCacheKey");
+    expect(keyBody).toContain('"hurt"');
+    expect(keyBody).toContain('"tint"');
   });
 
   it("routes bots through the shared resolver", () => {

@@ -58,6 +58,14 @@ export const DEATH_TTL = 24;
 export const PICKUP_COUNT = 8;
 /** Pickup-sparkle life in draws (500ms). */
 export const PICKUP_TTL = 30;
+/** Blood/debris particles per player hit (issue #460: flesh hits read red). */
+export const BLOOD_COUNT = 6;
+/** Blood particle life in draws (~300ms). */
+export const BLOOD_TTL = 18;
+/** Projectile-trail particles per live projectile per draw (issue #460). */
+export const PROJECTILE_TRAIL_COUNT = 2;
+/** Projectile-trail life in draws (~300ms, linger past the flight probe). */
+export const PROJECTILE_TRAIL_TTL = 18;
 
 /** One pooled particle in world coords. */
 export interface Particle {
@@ -101,6 +109,12 @@ const DEATH_CSS = ["#ef4444", "#f97316", "#ffffff", "#fbbf24"];
 /** Pickup-sparkle palette (cyan/white). */
 const PICKUP_HEX = [0x67e8f9, 0xffffff, 0xa5f3fc, 0x22d3ee];
 const PICKUP_CSS = ["#67e8f9", "#ffffff", "#a5f3fc", "#22d3ee"];
+/** Blood/debris palette (flesh hits read red, issue #460). */
+const BLOOD_HEX = [0xef4444, 0xdc2626, 0xffffff, 0xf97316];
+const BLOOD_CSS = ["#ef4444", "#dc2626", "#ffffff", "#f97316"];
+/** Projectile-trail smoke palette (gray, disjoint from jet flame). */
+const TRAIL_HEX = [0xd1d5db, 0x9ca3af, 0xf97316];
+const TRAIL_CSS = ["#d1d5db", "#9ca3af", "#f97316"];
 
 /** Drop oldest entries past the global cap (call after every spawn). */
 export function capParticles(out: Particle[]): void {
@@ -354,6 +368,75 @@ export function spawnPickupSparkle(out: Particle[], x: number, y: number): void 
       size: 1.5 + (k % 2) * 0.5,
       color: PICKUP_HEX[k % PICKUP_HEX.length] ?? 0x67e8f9,
       css: PICKUP_CSS[k % PICKUP_CSS.length] ?? "#67e8f9",
+      drag: 0.985,
+      grav: -0.005,
+    });
+  }
+  capParticles(out);
+}
+
+/**
+ * Spawn a blood/debris puff at a player-hit point (issue #460):
+ * BLOOD_COUNT red/white radial particles with slight upward bias so
+ * flesh hits read red against the yellow wall-spark palette. Pure:
+ * no DOM, no clock, no randomness.
+ */
+export function spawnBlood(out: Particle[], x: number, y: number): void {
+  for (let k = 0; k < BLOOD_COUNT; k += 1) {
+    const angle = (k / BLOOD_COUNT) * Math.PI * 2;
+    const speed = 0.8 + (k % 3) * 0.6;
+    out.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 0.4,
+      ttl: BLOOD_TTL,
+      life: BLOOD_TTL,
+      size: 1.8 + (k % 2) * 0.6,
+      color: BLOOD_HEX[k % BLOOD_HEX.length] ?? 0xef4444,
+      css: BLOOD_CSS[k % BLOOD_CSS.length] ?? "#ef4444",
+      drag: 0.97,
+      grav: 0.05,
+    });
+  }
+  capParticles(out);
+}
+
+/**
+ * Spawn a projectile smoke trail at a live rocket/grenade position
+ * (issue #460): PROJECTILE_TRAIL_COUNT slow gray puffs lagging behind
+ * the flight direction (opposite the velocity unit vector) so the
+ * rocket and grenade read in flight with a fading tail. Rockets keep
+ * one hot ember in the mix for luminance; grenades read pure smoke.
+ * Zero velocity falls back to a symmetric puff. Pure: no DOM, no
+ * clock, no randomness.
+ */
+export function spawnProjectileTrail(
+  out: Particle[],
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  kind: string,
+): void {
+  const speed = Math.hypot(vx, vy);
+  const ux = speed > 1 ? -vx / speed : 0;
+  const uy = speed > 1 ? -vy / speed : 0;
+  const hot = kind !== "grenade";
+  const total = kind === "grenade" ? 1 : PROJECTILE_TRAIL_COUNT;
+  for (let k = 0; k < total; k += 1) {
+    const side = k === 0 ? 0 : k % 2 === 0 ? 1 : -1;
+    const back = 3 + k * 2;
+    out.push({
+      x: x + ux * back - uy * side * 1.5,
+      y: y + uy * back + ux * side * 1.5,
+      vx: ux * 0.4 + side * 0.1,
+      vy: uy * 0.4 - 0.25,
+      ttl: PROJECTILE_TRAIL_TTL,
+      life: PROJECTILE_TRAIL_TTL,
+      size: 2 + (k % 2) * 0.75,
+      color: hot && k === 0 ? 0xf97316 : (TRAIL_HEX[k % TRAIL_HEX.length] ?? 0xd1d5db),
+      css: hot && k === 0 ? "#f97316" : (TRAIL_CSS[k % TRAIL_CSS.length] ?? "#d1d5db"),
       drag: 0.985,
       grav: -0.005,
     });

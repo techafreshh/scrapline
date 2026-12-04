@@ -272,11 +272,20 @@ declare global {
         y2: number;
         opacity: number;
         width: number;
+        color?: number;
+        css?: string;
+        weapon?: string;
       }[];
       muzzle: {
         x: number;
         y: number;
         ttl: number;
+      }[];
+      scorches?: {
+        x: number;
+        y: number;
+        radius: number;
+        opacity: number;
       }[];
       sparks: {
         x: number;

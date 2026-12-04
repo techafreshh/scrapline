@@ -1,15 +1,18 @@
-// Soldier sprite swap: animated pack poses with roster tints and arm aim.
+// Soldier sprite swap: animated ME-08 poses with roster tints and arm aim.
 //
-// Source pack: Kenney `platformer-characters` (CC0) Soldier set. Runtime
-// code never imports vendor PNGs directly: every frame resolves through
-// the atlas pipeline manifest keys (tools/build-atlas.js allowlist), so
-// the build fails on a missing frame instead of shipping a broken pose.
-// The in-match soldier renders from the `platformer-characters` Soldier
-// poses (idle, 4-frame run cycle, jet, crouch, hurt, death); the
-// arm/weapon anchor is preserved from the composed vector geometry so the
-// barrel, tracers, and muzzle align as before; per-player tints map the
-// pack palette to roster cyan for the local player and warm tones for
-// enemies while keeping outlines dark.
+// Source art: the procedurally-authored ME-08 sheet SH-05
+// (docs/ui-prompts/results/SH-05-soldier-v1.png, sliced by
+// tools/slice-soldier.js): helmet with a cyan visor slit, pauldron with
+// a welded orange stripe, compact jetpack, slung rifle, hard 1px
+// outline. Runtime code never imports PNGs directly: every frame
+// resolves through the atlas pipeline manifest keys, so the build fails
+// on a missing frame instead of shipping a broken pose. The in-match
+// soldier renders the sheet poses (idle pair, 4-frame run cycle, jet
+// pair, crouch, hurt, death); the arm/weapon anchor is preserved from
+// the composed vector geometry so the barrel, tracers, and muzzle align
+// as before. Bot cards keep the Kenney `platformer-characters` sets and
+// the roster hue tint; soldier cards keep their authored hues (cyan
+// visor, orange stripe) so the two-hue ME-08 design survives paint.
 //
 // DOM/Pixi-free: every helper takes plain numbers and strings, so the
 // module stays unit-testable under node like view/soldier.ts. Image
@@ -48,34 +51,51 @@ export const SOLDIER_RUN_KEYS = [
 export type SoldierRunKey = (typeof SOLDIER_RUN_KEYS)[number];
 
 /**
- * Full in-match pose textures (all keys exist in the vendor manifest).
+ * Full in-match pose textures (all keys exist in the atlas manifest).
  * Hurt rides soldier.fall (a distinct flinch card) while death rides
- * soldier.dead (the hurt card); the white hurt flash overlays on top.
+ * soldier.dead; the white hurt flash overlays on top. Idle and jet own
+ * second frames (soldier.idle.1, soldier.jet.1) selected by wall-clock
+ * tick so both poses breathe without touching the state machine.
  */
 export const SOLDIER_SPRITE_KEYS = {
   idle: "soldier.idle",
+  idle1: "soldier.idle.1",
   run0: "soldier.run.0",
   run1: "soldier.run.1",
   run2: "soldier.run.2",
   run3: "soldier.run.3",
   jet: "soldier.jet",
+  jet1: "soldier.jet.1",
   crouch: "soldier.crouch",
   hurt: "soldier.fall",
   dead: "soldier.dead",
 } as const;
 
-/** Staged atlas file per soldier texture key (mirrors the allowlist). */
+/** Staged atlas file per soldier texture key (mirrors the slicer plan). */
 export const SOLDIER_SPRITE_FILES: Record<string, string> = {
   "soldier.idle": "characters/soldier_idle.png",
+  "soldier.idle.1": "characters/soldier_idle_b.png",
   "soldier.run.0": "characters/soldier_walk1.png",
   "soldier.run.1": "characters/soldier_walk2.png",
   "soldier.run.2": "characters/soldier_stand.png",
   "soldier.run.3": "characters/soldier_skid.png",
   "soldier.jet": "characters/soldier_jump.png",
+  "soldier.jet.1": "characters/soldier_jump_b.png",
   "soldier.crouch": "characters/soldier_duck.png",
   "soldier.fall": "characters/soldier_fall.png",
   "soldier.dead": "characters/soldier_hurt.png",
 };
+
+/**
+ * True for soldier-family texture keys, whose cards carry the authored
+ * ME-08 hues (cyan visor, orange pauldron stripe) verbatim. The
+ * renderer skips the roster hue tint for these cards — remapping would
+ * collapse the two-hue design onto one family hue — while bot cards
+ * keep the tint. Unknown and bot keys read false. Pure.
+ */
+export function soldierKeepsAuthoredHues(key: unknown): boolean {
+  return typeof key === "string" && key.startsWith(SOLDIER_PREFIX);
+}
 
 /** File for one soldier texture key (null when unknown). */
 export function soldierSpriteFile(key: string): string | null {
@@ -168,15 +188,53 @@ export interface SoldierSpritePose {
   legPhase?: number;
   swing?: number;
   hurtFlash?: boolean;
+  /** Wall-clock tick for the idle/jet second frames (undefined reads the first frames). */
+  tick?: number;
+}
+
+/** Idle breathing period in ticks (~0.75s at 60 ticks/s). */
+export const SOLDIER_IDLE_PERIOD = 45;
+/** Jet flicker period in ticks (mirrors the fx.flame.0/1 cadence). */
+export const SOLDIER_JET_PERIOD = 6;
+
+/**
+ * Idle texture for a wall-clock tick: the breath frame (idle.1) on the
+ * second half of each SOLDIER_IDLE_PERIOD window, else the rest card.
+ * Non-finite readings rest. Pure.
+ */
+export function soldierIdleKey(tick: unknown): string {
+  const t = Number(tick);
+  if (!Number.isFinite(t)) {
+    return SOLDIER_SPRITE_KEYS.idle;
+  }
+  return Math.floor(t / SOLDIER_IDLE_PERIOD) % 2 === 0
+    ? SOLDIER_SPRITE_KEYS.idle
+    : SOLDIER_SPRITE_KEYS.idle1;
+}
+
+/**
+ * Jet texture for a wall-clock tick: tucks alternate every
+ * SOLDIER_JET_PERIOD ticks (same cadence as the exhaust flame flicker)
+ * so the burn reads instead of holding one card. Non-finite readings
+ * rest on the first tuck. Pure.
+ */
+export function soldierJetKey(tick: unknown): string {
+  const t = Number(tick);
+  if (!Number.isFinite(t)) {
+    return SOLDIER_SPRITE_KEYS.jet;
+  }
+  return Math.floor(t / SOLDIER_JET_PERIOD) % 2 === 0
+    ? SOLDIER_SPRITE_KEYS.jet
+    : SOLDIER_SPRITE_KEYS.jet1;
 }
 
 /**
  * Resolve the manifest texture key for a pose. Dead wins, then crouch,
- * then the jet tuck, then the airborne fall dangle, then the 4-frame
- * run cycle while the legs swing (hurt flashes ride soldier.fall),
- * else idle. The returned key always contains its family
- * (soldier.run.* for running) so probes can match on the soldier run
- * prefix. Pure.
+ * then the jet tuck pair, then the airborne fall dangle, then the
+ * 4-frame run cycle while the legs swing (hurt flashes ride
+ * soldier.fall), else the idle pair. The returned key always contains
+ * its family (soldier.run.* for running) so probes can match on the
+ * soldier run prefix. Pure.
  */
 export function soldierSpriteKey(pose: SoldierSpritePose): string {
   if (pose.deadPose === true) {
@@ -189,7 +247,7 @@ export function soldierSpriteKey(pose: SoldierSpritePose): string {
     return SOLDIER_SPRITE_KEYS.crouch;
   }
   if (pose.tuck === true) {
-    return SOLDIER_SPRITE_KEYS.jet;
+    return soldierJetKey(pose.tick);
   }
   if (pose.falling === true) {
     return SOLDIER_SPRITE_KEYS.hurt;
@@ -198,7 +256,7 @@ export function soldierSpriteKey(pose: SoldierSpritePose): string {
     if (pose.hurtFlash === true) {
       return SOLDIER_SPRITE_KEYS.hurt;
     }
-    return SOLDIER_SPRITE_KEYS.idle;
+    return soldierIdleKey(pose.tick);
   }
   if (pose.hurtFlash === true) {
     return SOLDIER_SPRITE_KEYS.hurt;

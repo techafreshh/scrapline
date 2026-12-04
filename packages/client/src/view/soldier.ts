@@ -1,16 +1,18 @@
-// Animated CC0 soldier sprite layer: pose-frame selection, per-weapon gun
-// geometry, and muzzle-tip math — the single source of truth both
+// Animated ME-08 soldier sprite layer: pose-frame selection, per-weapon
+// gun geometry, and muzzle-tip math — the single source of truth both
 // renderer backends (Pixi containers in playerView.ts and the canvas2d
 // fallback in renderer/index.ts) consume. DOM/Pixi-free: every helper
 // takes plain numbers and strings and every clock value arrives as an
 // argument, so the whole module stays unit-testable under node like
-// anim.ts/character.ts. Tinting stays a client-side palette swap of the
-// authored #00E5FF accent onto the existing teamCss families, so
-// mid-match screenshots keep >= 2 distinct hues across players.
-// Sprite source: Kenney `platformer-characters` Soldier set (CC0) via the
-// atlas pipeline manifest (soldier.run.0..soldier.run.3, soldier.jet,
-// soldier.crouch, soldier.fall, soldier.dead); the run cycle resolves
-// through ../render/soldier.ts so both modules name the same pack art.
+// anim.ts/character.ts. Tinting stays a client-side palette swap onto
+// the existing teamCss families (bot cards) while the authored ME-08
+// soldier cards keep their hues, so mid-match screenshots keep >= 2
+// distinct hues across players.
+// Sprite source: the SH-05 soldier sheet (docs/ui-prompts/results/
+// SH-05-soldier-v1.png) via the atlas pipeline manifest
+// (soldier.idle/.idle.1, soldier.run.0..soldier.run.3, soldier.jet/
+// .jet.1, soldier.crouch, soldier.fall, soldier.dead); the run cycle
+// resolves through ../render/soldier.ts so both modules name the same art.
 import { BARREL_LENGTH, barrelEndpoint } from "../renderer/index";
 import {
   ARM_PIVOT as EQUIPMENT_ARM_PIVOT,
@@ -72,8 +74,8 @@ export const SOLDIER_MANIFEST_FRAMES: Record<SoldierFrameId, string> = {
   dead: "soldier.dead",
 };
 
-/** Vendor pack backing the soldier frames (re-exported so probes and
- * menu art name the same `platformer-characters` source). */
+/** Pack backing the soldier frames (re-exported so probes and menu art
+ * name the same source the sprite keys resolve through). */
 export const SOLDIER_PACK = SOLDIER_SPRITE_PACK;
 
 /**
@@ -95,7 +97,7 @@ export function soldierTextureFor(
   return spriteTextureKey(pose);
 }
 
-/** Vendor atlas dot-name for one soldier frame id. Pure. */
+/** Atlas dot-name for one soldier frame id (the ME-08 card family). Pure. */
 export function soldierManifestFrame(frame: SoldierFrameId): string {
   return SOLDIER_MANIFEST_FRAMES[frame] ?? SOLDIER_MANIFEST_FRAMES["idle"];
 }
@@ -124,6 +126,8 @@ export function isFallingPose(input: {
 
 /** Pose fields the frame selector reads (AnimPose-compatible). */
 export interface SoldierPoseInput {
+  /** Wall-clock tick for the idle/jet second texture frames. */
+  tick?: number;
   /** Burst pose wins over every other frame. */
   deadPose?: boolean;
   /** Tucked legs while alive and jetting. */
@@ -244,7 +248,9 @@ export function soldierMuzzleTip(
   return barrelEndpoint(centerX, centerY, aim, weaponLength(weapon));
 }
 
-/** Team CSS accent for a player index (palette swap of #00E5FF). */
+/** Team CSS accent for a player index (palette swap of #00E5FF). The
+ * local accent follows the locker pick; enemies keep their roster
+ * families (orange-red, amber). */
 export function soldierAccentFor(index: number): string {
   if (index === 0 && localAccentCss !== null) {
     return localAccentCss;

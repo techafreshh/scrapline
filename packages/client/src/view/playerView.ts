@@ -268,6 +268,12 @@ export interface SyncPose {
   legPhase?: number;
   /** Tucked legs while jetting (both up and toward center). */
   tuck?: boolean;
+  /** Dangling legs while airborne and falling (not jetting). */
+  falling?: boolean;
+  /** Explicit crouch flag (selects the crouch card for frame-less callers). */
+  crouching?: boolean;
+  /** Vertical squash (crouch ratio, else 1); < 1 reads as crouch. */
+  heightScale?: number;
   /** White hurt flash (overrides the team/victim tint). */
   hurtFlash?: boolean;
   /** Burst pose while dead (legs splayed outward). */
@@ -338,6 +344,9 @@ export function syncPlayerNode(node: PlayerNode, pose: SyncPose): void {
     selectSoldierFrame({
       deadPose: pose.deadPose,
       tuck: pose.tuck,
+      falling: pose.falling,
+      crouching: pose.crouching,
+      heightScale: pose.heightScale,
       legPhase: pose.legPhase ?? 0,
       swing,
     });

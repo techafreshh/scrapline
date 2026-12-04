@@ -194,6 +194,7 @@ import {
   activeSoldierTexture,
   debugSoldierFrame,
   debugTextureOverride,
+  soldierKeepsAuthoredHues,
   soldierSpriteFile,
   soldierSpriteKey,
   soldierTintHue,
@@ -1547,7 +1548,13 @@ function tintedSoldierFor(
   hurtFlash: boolean,
 ): unknown {
   try {
-    const cacheKey = `${key}|${playerIndex}|${hurtFlash ? "hurt" : "tint"}`;
+    // ME-08 soldier cards (issue #461) keep their authored hues, so the
+    // cache key drops the per-index tint slot: one card per key, shared
+    // across players instead of one tinted copy each.
+    const authored = soldierKeepsAuthoredHues(key);
+    const cacheKey = authored
+      ? `${key}|authored|${hurtFlash ? "hurt" : "tint"}`
+      : `${key}|${playerIndex}|${hurtFlash ? "hurt" : "tint"}`;
     if (soldierTintCache.has(cacheKey)) {
       return soldierTintCache.get(cacheKey) ?? null;
     }
@@ -1623,8 +1630,12 @@ function tintedSoldierFor(
     // whiten the kit with the body; the roster tint pulls it toward the
     // family hue like the torso. Best-effort: a shorn context keeps the
     // untinted card and the vector equipment rects still cover the frame.
+    // ME-08 soldier cards bake the real helmet and jetpack (issue #461)
+    // and keep authored hues, so the flat kit rects stay off them.
     try {
-      const kit = equipmentPartsForCard(key.includes("crouch") ? "crouch" : "idle", playerIndex);
+      const kit = authored
+        ? []
+        : equipmentPartsForCard(key.includes("crouch") ? "crouch" : "idle", playerIndex);
       const fill = ctx as unknown as {
         fillStyle?: string;
         fillRect?: (x: number, y: number, w: number, h: number) => void;
@@ -1669,6 +1680,13 @@ function tintedSoldierFor(
       if (data === undefined || data === null) {
         return null;
       }
+      // Authored soldier cards skip the roster hue remap (issue #461):
+      // the cyan visor and the orange pauldron stripe survive paint
+      // exactly as the sheet authors them. Bot cards keep the tint.
+      if (authored) {
+        soldierTintCache.set(cacheKey, canvas);
+        return canvas;
+      }
       const hue = soldierTintHue(playerIndex);
       const px = data.data;
       for (let i = 0; i < px.length; i += 4) {
@@ -1699,11 +1717,13 @@ function tintedSoldierFor(
  * Resolve the live soldier texture key for a frame player + anim pose.
  * The debug override (window.__scrapline.debugFrame) wins when set so
  * probes forcing soldier.run.3 read back a soldier.run key; otherwise
- * the pose selects idle / soldier.run.0..3 / jet / crouch / hurt / dead.
+ * the pose selects the idle pair / soldier.run.0..3 / jet pair / crouch
+ * / hurt / dead, with the second idle/jet frames alternating by tick.
  */
 function liveSoldierTexture(
   p: FramePlayer,
   anim: AnimPose | undefined,
+  tick?: number,
 ): string {
   try {
     const override = debugTextureOverride();
@@ -1720,6 +1740,7 @@ function liveSoldierTexture(
         legPhase: anim.legPhase,
         swing: anim.swing,
         hurtFlash: anim.hurtFlash,
+        tick,
       })
       : !p.alive
         ? "soldier.dead"
@@ -1771,18 +1792,19 @@ function liveBotTexture(
 
 /**
  * Resolve the live pack-sprite texture for one frame player (issue #281).
- * The local soldier renders the `platformer-characters` Soldier set via
- * liveSoldierTexture (debug override wins) while bots render their own
- * silhouette set via liveBotTexture. Both renderer backends resolve
- * through this helper so WebGL nodes and canvas2d cards name the same
- * art for the same pose. Never throws.
+ * The local soldier renders the ME-08 sheet set via liveSoldierTexture
+ * (debug override wins; tick alternates the second idle/jet frames)
+ * while bots render their own silhouette set via liveBotTexture. Both
+ * renderer backends resolve through this helper so WebGL nodes and
+ * canvas2d cards name the same art for the same pose. Never throws.
  */
 export function textureKeyForPlayer(
   p: FramePlayer,
   anim: AnimPose | undefined,
+  tick?: number,
 ): string {
   try {
-    return p.index === 0 ? liveSoldierTexture(p, anim) : liveBotTexture(p, anim);
+    return p.index === 0 ? liveSoldierTexture(p, anim, tick) : liveBotTexture(p, anim);
   } catch {
     try {
       return p.index === 0 ? "soldier.idle" : botSpriteKey({}, p.index);
@@ -2740,7 +2762,7 @@ function paintFramePixi(
       if (p === undefined) {
         continue;
       }
-      const key = textureKeyForPlayer(p, spriteAnims[i]);
+      const key = textureKeyForPlayer(p, spriteAnims[i], frame.tick);
       try {
         soldierImageFor(key);
       } catch {
@@ -3010,6 +3032,7 @@ function drawCharacter2D(
   p: FramePlayer,
   anim: AnimPose | undefined,
   flashed: boolean,
+  tick?: number,
 ): void {
   const crouch = p.h < CHARACTER_H;
   const squashY = crouch ? CROUCH_SQUASH : 1;
@@ -3045,13 +3068,14 @@ function drawCharacter2D(
             ? "fall"
             : "idle";
   // Pack sprite texture for this pose: the local soldier renders the
-  // `platformer-characters` Soldier set via liveSoldierTexture (the
-  // debug override wins so
+  // ME-08 sheet set via liveSoldierTexture (tick alternates the second
+  // idle/jet frames; the debug override wins so
   // window.__scrapline.debugFrame("soldier.run.3") forces a run card)
   // while bots render their own silhouette set via liveBotTexture.
-  // Both paths tint per roster (warm enemies, dark outlines kept).
+  // Bot cards tint per roster (warm enemies, dark outlines kept);
+  // soldier cards keep their authored hues (issue #461).
   const textureKey = p.index === 0
-    ? liveSoldierTexture(p, anim)
+    ? liveSoldierTexture(p, anim, tick)
     : liveBotTexture(p, anim);
   const base = !p.alive ? "#475569" : soldierAccentFor(p.index);
   const paint =
@@ -3177,9 +3201,13 @@ function drawCharacter2D(
   // body ride the squashed vector body in local px, so the kit reads
   // even before the sprite card decodes (and on shorn harnesses where
   // it never does). Same geometry/colors the card bake carries, so the
-  // vector/sprite swap never pops the silhouette.
+  // vector/sprite swap never pops the silhouette. ME-08 soldier cards
+  // bake the real kit (issue #461), so the flat rects stay off them.
+  const kitHidden = soldierKeepsAuthoredHues(textureKey);
   try {
-    const kit = equipmentPartsSquashed(frame, p.index);
+    const kit = kitHidden
+      ? []
+      : equipmentPartsSquashed(frame, p.index);
     for (const part of kit) {
       ctx.fillStyle = part.colorCss;
       ctx.fillRect(part.x, part.y, Math.max(minPx, part.w), Math.max(minPx, part.h));
@@ -3248,7 +3276,7 @@ export function syncFramePlayers(
     const anim = anims[i];
     // Live pack-sprite key for this pose (issue #281): the same
     // resolution drawCharacter2D paints on the canvas2d backend.
-    const textureKey = textureKeyForPlayer(p, anim);
+    const textureKey = textureKeyForPlayer(p, anim, frame.tick);
     try {
       soldierImageFor(textureKey);
     } catch {
@@ -3291,6 +3319,9 @@ export function syncFramePlayers(
       legSwing: anim?.swing ?? 0,
       legPhase: anim?.legPhase ?? 0,
       tuck: anim?.tuck ?? false,
+      falling: isFallingPose(p),
+      crouching: p.crouching,
+      heightScale: anim?.heightScale,
       hurtFlash: anim?.hurtFlash ?? false,
       deadPose: anim?.deadPose ?? !p.alive,
       weapon: p.weapon,
@@ -4095,7 +4126,7 @@ function publishFrameProbes(
       // Live pack-sprite key per player (issue #281): the same
       // resolution syncFramePlayers poses the Pixi nodes with, so the
       // probe surface names pack art on both backends.
-      texture: textureKeyForPlayer(p, pose),
+      texture: textureKeyForPlayer(p, pose, frame.tick),
       // Live equipment style per player (issue #425): the local kit vs
       // the per-set bot reads, so the match screen distinguishes bots
       // from the local player by sprite family as well as colour.
@@ -4336,7 +4367,7 @@ function paintFrame2D(
     const flashed = victimFlash.has(p.index);
     ctx.save();
     ctx.globalAlpha = blink;
-    drawCharacter2D(ctx, px, py, cam.scale, p, anim, flashed);
+    drawCharacter2D(ctx, px, py, cam.scale, p, anim, flashed, frame.tick);
     // Jet flame flicker below the feet while thrusting.
     if (p.alive && p.jetting) {
       const cx = px(p.x + p.w / 2);

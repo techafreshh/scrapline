@@ -116,3 +116,26 @@ Regeneration: run npm run verify:sprites, eyeball the fresh frames for
 sprite soldiers (run cycle, jetting), themed tilesets, fire and
 explosion particles, HUD chrome, and standings, then confirm the capture
 inventory gate stays green.
+
+## Painted menu scene (issue #462)
+
+Side-by-side proof that the menu reads as a Skyscrap-style painted
+scene: `docs/benchmark/menu-scene-462-1280x720.png` is the 1280x720
+capture of the menu on a plain load. Composition mapping against the
+`play.skyscrap.fun` reference (full-bleed illustration, large hero,
+44px map title plus one descriptive line, single orange CTA, scene
+carousel along the bottom):
+
+| Skyscrap | Scrapline |
+|---|---|
+| full-bleed painted sky/clouds/mountain | ME-03 plates as two full-bleed layers (sky + closer mid crop) under a per-theme scene wash, parallaxed a few px on pointer move |
+| large hero character jetpacking | ME-08 jet-frame hero at ~40% viewport height on the right with the flame loop at the jetpack |
+| "Kilima Outpost" 44px title + one line | selected map's display name at 44px plus its one-line description above the CTA |
+| single orange CTA | one orange Quick Play CTA with the summary chip |
+| six-scene carousel strip, bottom | three arena cards as scene thumbnails pinned to the bottom strip |
+
+Regeneration: serve the built bundle, load `/` at 1280x720 with no
+match query, wait for the paint layers, and screenshot the viewport.
+No live-game canvas frame sits behind the menu (the canvas hides while
+the menu owns the screen); settings, challenges, and locker still open
+from this menu.

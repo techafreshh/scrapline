@@ -815,7 +815,8 @@ function paintPreviewCanvas(preview: unknown, item: LockerItem): void {
  * `#cosmetics-preview` keeps its `data-helmet/data-visor/data-palette`
  * contract (text `helmet visor palette`, background tints to the
  * palette), `#locker-preview` mirrors the same triple and paints the
- * swatch, and `#menu-soldier` tints so the menu figure wears the pick.
+ * swatch, and `#menu-soldier` glows in the equipped palette so the
+ * menu hero wears the pick.
  * Missing nodes are no-ops. Never throws.
  */
 export function updateLockerPreview(doc: Document, id: unknown): string {
@@ -856,11 +857,14 @@ export function updateLockerPreview(doc: Document, id: unknown): string {
       setStyle(preview, "background", item.palette);
       paintPreviewCanvas(preview, item);
     }
-    // Menu soldier wears the equipped palette (the in-menu showcase).
+    // Menu hero wears the equipped palette as a rim glow (issue #462):
+    // the portrait is fixed ME-08 stock, so the pick reads as a glow
+    // instead of the old flat background tint (which would flood the
+    // transparent sprite cell). Data attrs keep the probe contract.
     try {
       const soldier = byId(doc, "menu-soldier");
       if (soldier !== null && typeof soldier === "object") {
-        setStyle(soldier, "background", item.palette);
+        setStyle(soldier, "filter", `drop-shadow(0 0 18px ${item.palette})`);
         setAttr(soldier, "data-palette", item.palette);
         setAttr(soldier, "data-equipped", item.id);
       }

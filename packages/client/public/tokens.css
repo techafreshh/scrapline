@@ -29,6 +29,12 @@
   --color-scrim: rgba(5, 7, 15, 0.62);
   --color-scrim-dune: rgba(46, 24, 10, 0.62);
   --color-scrim-frostbite: rgba(10, 26, 40, 0.62);
+  /* Painted-scene veils (issue #462): the full-bleed ME-03 plates sit
+    under a lighter wash than the legacy scrim so the painted scene
+    reads while the title, CTA, and cards keep their contrast. */
+  --color-scene: rgba(5, 7, 15, 0.38);
+  --color-scene-dune: rgba(46, 24, 10, 0.42);
+  --color-scene-frostbite: rgba(10, 26, 40, 0.42);
   --color-veil: rgba(5, 7, 15, 0.85);
   --color-chip: rgba(8, 20, 36, 0.85);
   --color-chip-border: rgba(125, 249, 255, 0.45);

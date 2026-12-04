@@ -459,3 +459,105 @@
 .menu[data-theme="frostbite"] .menu-scrim {
   background: var(--color-scrim-frostbite);
 }
+/* Painted menu scene (issue #462): the ME-03 plate rides two full-bleed
+  <img> layers (sky plus a closer, dimmed mid crop) under the per-theme
+  scrim veil, parallaxed a few px on pointer move through --menu-px /
+  --menu-py. Boxes and motion live here; the imgs carry no CSS background
+  so the menu root keeps no chrome background (the container guard) and
+  stacking stays in DOM order (paint first, content after) owned by
+  layers.css. Token variables only. */
+#stage #menu,
+.menu-root {
+  --menu-px: 0px;
+  --menu-py: 0px;
+}
+#stage #menu .menu-paint,
+.menu-paint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#stage #menu .menu-paint-layer,
+.menu-paint-layer {
+  position: absolute;
+  left: -24px;
+  top: -16px;
+  width: calc(100% + 48px);
+  height: calc(100% + 32px);
+  object-fit: cover;
+  will-change: transform;
+}
+#stage #menu .menu-paint-sky,
+.menu-paint-sky {
+  object-position: 50% 32%;
+  transform: translate3d(calc(var(--menu-px, 0px) * 0.35), calc(var(--menu-py, 0px) * 0.35), 0);
+}
+#stage #menu .menu-paint-mid,
+.menu-paint-mid {
+  object-position: 50% 100%;
+  filter: brightness(0.85);
+  transform: translate3d(calc(var(--menu-px, 0px) * 0.8), calc(var(--menu-py, 0px) * 0.8), 0) scale(1.12);
+}
+/* Scene accent (issue #462): the Skyscrap single orange CTA. Scoped to
+  the menu so the global accent token (cyan) keeps serving the HUD. */
+#stage #menu,
+#menu {
+  --accent: var(--color-warm);
+}
+/* Scene title block (issue #462): the selected map's display name at
+  h1 scale plus its one-line description, riding the stage head above
+  the carousel strip with generous negative space around the hero. */
+#stage #menu .menu-scene-head,
+.menu-scene-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  margin: 0;
+  padding: var(--spacing-8) var(--spacing-16);
+  max-width: 100%;
+  pointer-events: none;
+}
+#stage #menu .menu-scene-title,
+.menu-scene-title {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.05;
+  letter-spacing: 0.5px;
+  font-family: "Orbitron", system-ui, sans-serif;
+  color: var(--color-text);
+  text-shadow: var(--shadow-text);
+  white-space: nowrap;
+}
+#stage #menu .menu-scene-desc,
+.menu-scene-desc {
+  margin: 0;
+  font-size: var(--font-body);
+  color: var(--color-cyan-pale);
+  text-shadow: var(--shadow-text);
+  white-space: nowrap;
+}
+/* Scene stage rhythm (issue #462): the title head pins top-left while
+  the carousel shell pins to the bottom strip, leaving the middle of
+  the painted scene open for the hero. */
+#stage #menu .menu-stage,
+.menu-stage {
+  align-self: stretch;
+  justify-content: space-between;
+}
+/* Painted-scene veils (issue #462): the ME-03 plates carry their own
+  depth, so the scrim above them lightens to a scene wash (per-theme
+  tints preserved). Same selectors as the issue #348 veils, later in
+  the sheet, so these win at equal specificity. Token variables only. */
+#stage #menu .menu-scrim,
+.menu-scrim {
+  background: var(--color-scene);
+}
+#stage #menu[data-theme="dune"] .menu-scrim,
+.menu[data-theme="dune"] .menu-scrim {
+  background: var(--color-scene-dune);
+}
+#stage #menu[data-theme="frostbite"] .menu-scrim,
+.menu[data-theme="frostbite"] .menu-scrim {
+  background: var(--color-scene-frostbite);
+}

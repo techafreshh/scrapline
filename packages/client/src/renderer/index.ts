@@ -41,7 +41,9 @@ import {
   MAX_PARTICLES,
   MUZZLE_COUNT,
   PICKUP_COUNT,
+  PROJECTILE_TRAIL_COUNT,
   particleOpacity,
+  spawnBlood,
   spawnDeathBurst,
   spawnExplosion,
   spawnImpact,
@@ -49,6 +51,7 @@ import {
   spawnJetSmoke,
   spawnMuzzleFlash,
   spawnPickupSparkle,
+  spawnProjectileTrail,
   updateParticles,
   type Particle,
 } from "../fx/particles";
@@ -254,6 +257,8 @@ const FLASH_TTL = 10;
 const MAX_FLASHES = 24;
 /** Tracer line lifetime in draws (~150ms at 60 fps). */
 export const TRACER_TTL = 9;
+/** Sniper tracer lifetime in draws (~100ms: thin and fast, issue #460). */
+export const SNIPER_TRACER_TTL = 6;
 /** Muzzle-flash lifetime in draws (the required 1-2 frames). */
 export const MUZZLE_TTL = 2;
 /** Cap on live tracer lines (oldest dropped first). */
@@ -282,6 +287,10 @@ export const BURST_PER_KILL = 12;
 export const VICTIM_TINT = 0xff0000;
 /** Victim-hit tint in CSS while a victim flash is live. */
 export const VICTIM_TINT_CSS = "#ff0000";
+/** Scorch-mark lifetime in draws (~4s: impact marks linger, issue #460). */
+export const SCORCH_TTL = 240;
+/** Cap on live scorch marks (oldest dropped first). */
+export const MAX_SCORCHES = 24;
 /** FPS exponential-moving-average weight per draw. */
 const FPS_ALPHA = 0.1;
 
@@ -361,6 +370,10 @@ export interface FrameProjectile {
   y: number;
   kind: string;
   ownerId: number;
+  /** Velocity x in world px/s (drives the oriented sprite rotation). */
+  vx?: number;
+  /** Velocity y in world px/s (drives the oriented sprite rotation). */
+  vy?: number;
 }
 
 /** Pickup marker for one frame. */
@@ -2101,6 +2114,12 @@ export function describeFrame(state: StateLike, map?: MapLike | null): Frame {
       y: p.y,
       kind: p.kind,
       ownerId: p.ownerId,
+      vx: Number.isFinite((p as { vx?: unknown }).vx)
+        ? ((p as { vx?: number }).vx as number)
+        : 0,
+      vy: Number.isFinite((p as { vy?: unknown }).vy)
+        ? ((p as { vy?: number }).vy as number)
+        : 0,
     })),
     pickups: state.pickups.map((p) => ({
       id: p.id,
@@ -2174,6 +2193,12 @@ export interface Tracer {
   width: number;
   ttl: number;
   life: number;
+  /** Pixi-hex team paint (barrelColor twin, optional for probe literals). */
+  color?: number;
+  /** Canvas2d team paint (barrelCss twin). */
+  css?: string;
+  /** Firing weapon id (drives sniper thin/fast + scoped suppression). */
+  weapon?: string;
 }
 
 /** One short-lived muzzle flash in world coords. */
@@ -2198,6 +2223,15 @@ export interface Burst {
   y: number;
   vx: number;
   vy: number;
+  ttl: number;
+  life: number;
+}
+
+/** One lingering scorch mark at a world impact point (issue #460). */
+export interface Scorch {
+  x: number;
+  y: number;
+  radius: number;
   ttl: number;
   life: number;
 }
@@ -2690,6 +2724,7 @@ function paintFramePixi(
   spriteAnims: readonly AnimPose[] = [],
   tilesBaked = false,
   bounceLive = false,
+  scorches: readonly Scorch[] = [],
 ): void {
   // Pack-sprite parity (issue #281): player bodies live in the per-index
   // Pixi container nodes, but the immediate pass still resolves the same
@@ -2796,8 +2831,52 @@ function paintFramePixi(
     );
   }
   for (const proj of frame.projectiles) {
-    graphics.circle(px(proj.x), py(proj.y), Math.max(2, 2 * cam.scale));
-    graphics.fill(proj.kind === "grenade" ? 0xa3e635 : 0xf97316);
+    const pvx = proj.vx ?? 0;
+    const pvy = proj.vy ?? 0;
+    const speed = Math.hypot(pvx, pvy);
+    const dx = speed > 1 ? pvx / speed : 1;
+    const dy = speed > 1 ? pvy / speed : 0;
+    const cx = px(proj.x);
+    const cy = py(proj.y);
+    if (proj.kind === "grenade") {
+      // Grenade shell with a rotation nub plus a short motion tail so
+      // the flight direction reads at a glance (issue #460).
+      graphics.moveTo(cx - dx * 6 * cam.scale, cy - dy * 6 * cam.scale);
+      graphics.lineTo(cx, cy);
+      graphics.stroke({
+        width: Math.max(1, 1.5 * cam.scale),
+        color: 0x9ca3af,
+        alpha: 0.55,
+        cap: "round",
+      });
+      graphics.circle(cx, cy, Math.max(2.5, 2.5 * cam.scale));
+      graphics.fill({ color: 0xa3e635, alpha: 1 });
+      const spin = (frame.tick * 0.3 + proj.x * 0.05) % (Math.PI * 2);
+      graphics.circle(
+        cx + Math.cos(spin) * 3 * cam.scale,
+        cy + Math.sin(spin) * 3 * cam.scale,
+        Math.max(1, 1.2 * cam.scale),
+      );
+      graphics.fill({ color: 0x365314, alpha: 0.9 });
+    } else {
+      // Rocket: elongated body along the flight vector with a hot head
+      // and an ember tail (issue #460: visible sprite with rotation).
+      const len = Math.max(8, 10 * cam.scale);
+      const tx = cx - dx * len;
+      const ty = cy - dy * len;
+      graphics.moveTo(tx, ty);
+      graphics.lineTo(cx, cy);
+      graphics.stroke({
+        width: Math.max(2, 3.5 * cam.scale),
+        color: 0x94a3b8,
+        alpha: 1,
+        cap: "round",
+      });
+      graphics.circle(cx, cy, Math.max(2, 2.5 * cam.scale));
+      graphics.fill({ color: 0xf97316, alpha: 1 });
+      graphics.circle(cx - dx * 2 * cam.scale, cy - dy * 2 * cam.scale, Math.max(1, 1.5 * cam.scale));
+      graphics.fill({ color: 0xfff7cc, alpha: 0.95 });
+    }
   }
   // Dark keyline/rim (issue #421): a near-black backing plate slightly
   // larger than each player box, painted on the world graphics behind
@@ -2843,12 +2922,24 @@ function paintFramePixi(
     graphics.fill(flashColor(flash.kind));
   }
   for (const tracer of tracers) {
+    const color = tracer.color ?? 0xfde047;
+    const alpha = tracerOpacity(tracer);
+    // Fading tail: a wider dim underlay in the team paint (issue #460).
+    graphics.moveTo(px(tracer.x1), py(tracer.y1));
+    graphics.lineTo(px(tracer.x2), py(tracer.y2));
+    graphics.stroke({
+      width: tracer.width * 2.5,
+      color,
+      alpha: alpha * 0.35,
+      cap: "round",
+    });
+    // Thin bright core: the full-alpha team line spanning muzzle->impact.
     graphics.moveTo(px(tracer.x1), py(tracer.y1));
     graphics.lineTo(px(tracer.x2), py(tracer.y2));
     graphics.stroke({
       width: tracer.width,
-      color: 0xfde047,
-      alpha: tracerOpacity(tracer),
+      color,
+      alpha,
       cap: "round",
     });
   }
@@ -2872,6 +2963,10 @@ function paintFramePixi(
     const pos = burstPosition(burst);
     graphics.circle(px(pos.x), py(pos.y), 3);
     graphics.fill({ color: 0xf97316, alpha: tracerOpacity(burst) });
+  }
+  for (const scorch of scorches) {
+    graphics.circle(px(scorch.x), py(scorch.y), Math.max(1, scorch.radius * cam.scale));
+    graphics.fill({ color: 0x111111, alpha: 0.45 * tracerOpacity(scorch) });
   }
   for (const particle of particles) {
     graphics.circle(px(particle.x), py(particle.y), Math.max(1, particle.size * cam.scale));
@@ -4079,6 +4174,7 @@ function paintFrame2D(
   quality: QualityLevel = "high",
   hurtPulse: number = 0,
   ambient: AmbientBed | null = null,
+  scorches: readonly Scorch[] = [],
 ): void {
   const px = (x: number): number => projectCamera(cam, canvasWidth, canvasHeight, x, 0).x;
   const py = (y: number): number => projectCamera(cam, canvasWidth, canvasHeight, 0, y).y;
@@ -4175,10 +4271,62 @@ function paintFrame2D(
     paintPickup2D(ctx, px(pickup.x), py(pickup.y), cam.scale, pickup.kind, pickup.weapon, iconIds2D === null ? true : iconIds2D.has(pickup.id), held2D);
   }
   for (const proj of frame.projectiles) {
-    ctx.fillStyle = proj.kind === "grenade" ? "#a3e635" : "#f97316";
-    ctx.beginPath();
-    ctx.arc(px(proj.x), py(proj.y), Math.max(2, 2 * cam.scale), 0, Math.PI * 2);
-    ctx.fill();
+    const pvx = proj.vx ?? 0;
+    const pvy = proj.vy ?? 0;
+    const speed = Math.hypot(pvx, pvy);
+    const angle = speed > 1 ? Math.atan2(pvy, pvx) : 0;
+    const cx = px(proj.x);
+    const cy = py(proj.y);
+    if (proj.kind === "grenade") {
+      // Grenade shell with a rotation nub plus a short motion tail
+      // (issue #460: visible sprite with rotation and a smoke trail).
+      const dx = speed > 1 ? pvx / speed : 1;
+      const dy = speed > 1 ? pvy / speed : 0;
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#9ca3af";
+      ctx.lineWidth = Math.max(1, 1.5 * cam.scale);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - dx * 6 * cam.scale, cy - dy * 6 * cam.scale);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.fillStyle = "#a3e635";
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2.5, 2.5 * cam.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#365314";
+      ctx.beginPath();
+      ctx.arc(Math.max(2, 3 * cam.scale), 0, Math.max(1, 1.2 * cam.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // Rocket: elongated body rotated onto the flight vector with a
+      // hot head and an ember tail (issue #460).
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      const len = Math.max(8, 10 * cam.scale);
+      const bodyW = Math.max(2, 3.5 * cam.scale);
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(0, 0, bodyW / 2, Math.PI / 2, (Math.PI * 3) / 2);
+      ctx.arc(-len, 0, bodyW / 2, (Math.PI * 3) / 2, Math.PI / 2);
+      ctx.fill();
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2, 2.5 * cam.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff7cc";
+      ctx.beginPath();
+      ctx.arc(-2 * cam.scale, 0, Math.max(1, 1.5 * cam.scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
   for (let pi = 0; pi < frame.players.length; pi += 1) {
     const p = frame.players[pi] as FramePlayer;
@@ -4253,9 +4401,23 @@ function paintFrame2D(
   }
   let tracerSalt = 0;
   for (const tracer of tracers) {
+    const css = tracer.css ?? "#fde047";
+    const alpha = tracerOpacity(tracer);
+    // Fading tail: a wider dim underlay in the team paint (issue #460).
     ctx.save();
-    ctx.globalAlpha = tracerOpacity(tracer);
-    ctx.strokeStyle = "#fde047";
+    ctx.globalAlpha = alpha * 0.35;
+    ctx.strokeStyle = css;
+    ctx.lineWidth = tracer.width * 2.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(px(tracer.x1), py(tracer.y1));
+    ctx.lineTo(px(tracer.x2), py(tracer.y2));
+    ctx.stroke();
+    ctx.restore();
+    // Thin bright core: the full-alpha team line muzzle->impact.
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = css;
     ctx.lineWidth = tracer.width;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -4376,6 +4538,15 @@ function paintFrame2D(
       0,
       Math.PI * 2,
     );
+    ctx.fill();
+    ctx.restore();
+  }
+  for (const scorch of scorches) {
+    ctx.save();
+    ctx.globalAlpha = 0.45 * tracerOpacity(scorch);
+    ctx.fillStyle = "#111111";
+    ctx.beginPath();
+    ctx.arc(px(scorch.x), py(scorch.y), Math.max(1, scorch.radius * cam.scale), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -4634,12 +4805,28 @@ export function firstShotPerShooter(
 }
 
 /**
+ * True while a shot is a scoped sniper line (issue #460): the
+ * shooter steadies the sniper from a crouch. Scoped lines never draw
+ * (the lens covers the sightline), so spawnShots drops the tracer but
+ * keeps the muzzle entry. Pure: no DOM, no clock.
+ */
+export function isScopedShot(
+  weapon: unknown,
+  crouching: unknown,
+): boolean {
+  return weapon === "sniper" && crouching === true;
+}
+
+/**
  * Convert sim shot details into tracer segments (one per pellet) plus
  * one muzzle entry per firing shooter at the weapon-aware barrel tip.
  * Each tracer origin is overridden to the shooter's frame barrel tip
  * (falling back to shot.ox/oy only when the shooter row is absent), so
  * the tracer origin, the muzzle flash, and the drawn gun tip coincide
- * by construction. Pure: no DOM, no clock, so unit-testable under node.
+ * by construction. Tracers carry the shooter's team paint (issue #460:
+ * local pale, enemies warm red) and the firing weapon; snipers draw a
+ * thin fast line (width 1, SNIPER_TRACER_TTL) and scoped snipers draw
+ * no line at all. Pure: no DOM, no clock, so unit-testable under node.
  */
 export function spawnShots(
   tracers: Tracer[],
@@ -4652,17 +4839,28 @@ export function spawnShots(
     const shooter = frame.players[shot.shooter];
     const origin =
       shooter !== undefined ? shooter.barrel : { x: shot.ox, y: shot.oy };
-    tracers.push({
-      x1: origin.x,
-      y1: origin.y,
-      x2: shot.x,
-      y2: shot.y,
-      width: TRACER_WIDTH,
-      ttl: TRACER_TTL,
-      life: TRACER_TTL,
-    });
-    while (tracers.length > MAX_TRACERS) {
-      tracers.shift();
+    const scoped =
+      shooter !== undefined
+        ? isScopedShot(shot.weapon, shooter.crouching)
+        : false;
+    if (!scoped) {
+      const sniper = shot.weapon === "sniper";
+      const ttl = sniper ? SNIPER_TRACER_TTL : TRACER_TTL;
+      tracers.push({
+        x1: origin.x,
+        y1: origin.y,
+        x2: shot.x,
+        y2: shot.y,
+        width: sniper ? 1 : TRACER_WIDTH,
+        ttl,
+        life: ttl,
+        color: shooter !== undefined ? barrelColor(shooter.index) : 0xfde047,
+        css: shooter !== undefined ? barrelCss(shooter.index) : "#fde047",
+        weapon: typeof shot.weapon === "string" ? shot.weapon : "pistol",
+      });
+      while (tracers.length > MAX_TRACERS) {
+        tracers.shift();
+      }
     }
     if (!muzzled.has(shot.shooter)) {
       muzzled.add(shot.shooter);
@@ -4673,6 +4871,39 @@ export function spawnShots(
       while (muzzles.length > MAX_MUZZLES) {
         muzzles.shift();
       }
+    }
+  }
+}
+
+/**
+ * Spawn a lingering scorch mark at a world impact point (issue #460):
+ * a small dark decal that outlives the spark burst so the hit point
+ * stays readable. Radius scales with blasts; wall chips stay small.
+ * Capped at MAX_SCORCHES (oldest dropped first). Pure: no DOM, no clock.
+ */
+export function spawnScorch(
+  scorches: Scorch[],
+  x: number,
+  y: number,
+  radius = 5,
+): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return;
+  }
+  const r = Number.isFinite(radius) ? Math.min(14, Math.max(3, radius)) : 5;
+  scorches.push({ x, y, radius: r, ttl: SCORCH_TTL, life: SCORCH_TTL });
+  while (scorches.length > MAX_SCORCHES) {
+    scorches.shift();
+  }
+}
+
+/** Age scorch marks one draw: decrement TTLs, drop expired entries. */
+export function ageScorch(scorches: Scorch[]): void {
+  for (let i = scorches.length - 1; i >= 0; i -= 1) {
+    const scorch = scorches[i] as Scorch;
+    scorch.ttl -= 1;
+    if (scorch.ttl <= 0) {
+      scorches.splice(i, 1);
     }
   }
 }
@@ -4980,6 +5211,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const muzzles: Muzzle[] = [];
   const sparks: Spark[] = [];
   const bursts: Burst[] = [];
+  // Lingering scorch decals at world impact points (issue #460):
+  // capped like every other transient, painted under sparks/particles.
+  const scorches: Scorch[] = [];
   // Pooled bright particles (muzzle/impact/explosion/jet/death/pickup)
   // painted on both backends; capped at MAX_PARTICLES for perf.
   const particles: Particle[] = [];
@@ -5202,12 +5436,17 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     // full spark/impact burst refills on the shared window; throttled
     // local hits inside the window emit the 3-particle minor burst so
     // every bullet still lands visually. Remote-victim bursts always
-    // stay full and never consume the local window.
+    // stay full and never consume the local window. Player hits add a
+    // red blood puff (issue #460) so flesh reads apart from wall sparks.
     for (const detail of damages ?? []) {
       if (hitBurstTierFor(detail, now, lastFullBurstMs) === "full") {
         spawnSparks(sparks, [detail]);
         spawnImpact(particles, detail.x, detail.y);
         fxImpactCount += IMPACT_COUNT;
+        spawnScorch(scorches, detail.x, detail.y, 5);
+        if (detail.victim >= 0) {
+          spawnBlood(particles, detail.x, detail.y);
+        }
         if (isLocalDamage(detail)) {
           lastFullBurstMs = now;
         }
@@ -5222,6 +5461,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           IMPACT_MINOR,
         );
         fxImpactCount += IMPACT_MINOR;
+        if (detail.victim >= 0) {
+          spawnBlood(particles, detail.x, detail.y);
+        }
       }
     }
     // Wall-hit gap (issue #269): wall impacts emit no damage events, so
@@ -5235,6 +5477,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       fxImpactCount += IMPACT_COUNT;
       fxImpactTintHex = fxWallTheme.baseHex;
       fxImpactCss = fxWallTheme.base;
+      spawnScorch(scorches, shot.x, shot.y, 5);
     }
     spawnBursts(bursts, kills ?? []);
     for (const detail of kills ?? []) {
@@ -5246,6 +5489,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       fxExplosionFlashCount += EXPLOSION_FLASH_COUNT;
       fxExplosionSmokeCount += EXPLOSION_SMOKE_COUNT;
       fxDebrisCount += EXPLOSION_DEBRIS_COUNT;
+      spawnScorch(scorches, blast.x, blast.y, Math.min(14, 6 + blast.radius / 30));
     }
     // One shockwave ring per blast center; the ring store ages on the
     // wall clock so the 10->60px expansion tracks real capture time.
@@ -5272,6 +5516,14 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         }
       }
     }
+    // Projectile smoke trails (issue #460): every live rocket/grenade
+    // emits behind its flight vector so the shell reads in flight with
+    // a fading tail. Capped by the shared particle pool; counts feed
+    // the trail total so flight probes observe cumulative emission.
+    for (const proj of frame.projectiles) {
+      spawnProjectileTrail(particles, proj.x, proj.y, proj.vx ?? 0, proj.vy ?? 0, proj.kind);
+      fxTrailCount += proj.kind === "grenade" ? 1 : PROJECTILE_TRAIL_COUNT;
+    }
     for (const detail of damages ?? []) {
       if (detail.victim >= 0) {
         victimFlash.set(detail.victim, VICTIM_TTL);
@@ -5286,6 +5538,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     }
     ageFx(tracers, muzzles);
     ageHitFx(sparks, bursts, victimFlash);
+    ageScorch(scorches);
     updateParticles(particles);
     const theme = resolveTileTheme();
     const themeName = theme.name;
@@ -5463,8 +5716,17 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           y2: t.y2,
           opacity: tracerOpacity(t),
           width: t.width,
+          color: t.color ?? 0xfde047,
+          css: t.css ?? "#fde047",
+          weapon: t.weapon ?? "pistol",
         })),
         muzzle: muzzles.map((m) => ({ x: m.x, y: m.y, ttl: m.ttl })),
+        scorches: scorches.map((s) => ({
+          x: s.x,
+          y: s.y,
+          radius: s.radius,
+          opacity: tracerOpacity(s),
+        })),
         sparks: sparks.map((s) => ({
           x: s.x,
           y: s.y,
@@ -6051,6 +6313,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           anims,
           tilesBaked,
           bounceLive,
+          scorches.slice(),
         );
         // High-quality Pixi filter pass (best-effort): Glow on the fx
         // layer, Shockwave from live rings, RGBSplit while hurt. Low
@@ -6133,7 +6396,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         // composed geometry is drawn immediately in paintFrame2D.
         ensurePlayerNodes(playerNodes, null, null, frame.players.length);
         publishFrameProbes(playerNodes, frame, cam, logicalW, logicalH, muzzles, anims);
-        paintFrame2D(ctx, frame, cam, layers, flashes.slice(), tracers.slice(), muzzles.slice(), sparks.slice(), bursts.slice(), particles.slice(), victimFlash, logicalW, logicalH, anims, theme, decors, lights, padSquash, shockwaves.slice(), nowMs, quality, hurtPulse, ambientBed);
+        paintFrame2D(ctx, frame, cam, layers, flashes.slice(), tracers.slice(), muzzles.slice(), sparks.slice(), bursts.slice(), particles.slice(), victimFlash, logicalW, logicalH, anims, theme, decors, lights, padSquash, shockwaves.slice(), nowMs, quality, hurtPulse, ambientBed, scorches.slice());
       },
     };
   }

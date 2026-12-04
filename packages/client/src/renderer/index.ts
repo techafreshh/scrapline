@@ -3337,10 +3337,38 @@ export function syncFramePlayers(
   }
 }
 
-/** Live Pixi textures per tinted soldier card (issue #281). Keyed by
- *  `${textureKey}|${playerIndex}|hurt|tint` so a pose change swaps the
+/** Live Pixi textures per tinted soldier card (issue #281, #467).
+ *  Soldier-family cards share one authored slot
+ *  `${textureKey}|authored|hurt|tint` (the tintedSoldierFor authored
+ *  branch already returns one shared canvas per key); bot cards stay
+ *  per-index `${textureKey}|${playerIndex}|hurt|tint` because their
+ *  canvases are genuinely per-index tinted. A pose change swaps the
  *  card while a repeated frame reuses the uploaded texture. */
 const pixiSoldierTextureCache = new Map<string, unknown>();
+
+/**
+ * Resolve the Pixi GPU-texture cache key for a tinted soldier card
+ * (issue #467). Soldier-family cards keep their authored hues, so the
+ * key drops the per-index tint slot and shares one upload across
+ * players (mirroring the tintedSoldierFor authored branch); bot cards
+ * keep the per-index slot because their canvases are genuinely
+ * per-index tinted. Pure: no DOM, no clock reads. Never throws.
+ */
+export function pixiSoldierCacheKey(
+  textureKey: string,
+  playerIndex: number,
+  hurt: boolean,
+): string {
+  try {
+    const slot = hurt ? "hurt" : "tint";
+    if (soldierKeepsAuthoredHues(textureKey)) {
+      return `${textureKey}|authored|${slot}`;
+    }
+    return `${textureKey}|${playerIndex}|${slot}`;
+  } catch {
+    return `${textureKey}|${playerIndex}|${hurt ? "hurt" : "tint"}`;
+  }
+}
 
 /** Upload one tinted card canvas into a Pixi texture (null when the
  *  backend has no Texture surface or the upload faults). Never throws. */
@@ -4013,7 +4041,7 @@ export function syncPlayerSpriteTextures(
         setVectorBodyVisible(children, false);
         continue;
       }
-      const cacheKey = `${textureKey}|${p.index}|${hurt ? "hurt" : "tint"}`;
+      const cacheKey = pixiSoldierCacheKey(textureKey, p.index, hurt);
       const texture = pixiTextureForCard(pixiMod, cacheKey, card);
       if (texture === null || texture === undefined) {
         try {

@@ -510,3 +510,50 @@ describe("small-arena fit (issue #341)", () => {
     expect(view.h).toBeLessThanOrEqual(ARENA_H);
   });
 });
+
+describe("viewport-fill backing (issue #459)", () => {
+  it("keeps the 640x360 default when the backing is omitted", () => {
+    expect(fitScaleForArena(ARENA_W, ARENA_H)).toBeCloseTo(0.5625, 9);
+    const cam = createCamera(ARENA_W, ARENA_H);
+    expect(cam.scale).toBeCloseTo(0.5625, 9);
+  });
+
+  it("fits the wider 728x360 backing without overscanning the arena", () => {
+    expect(fitScaleForArena(ARENA_W, ARENA_H, 728, 360)).toBeCloseTo(
+      728 / ARENA_W,
+      9,
+    );
+    const cam = createCamera(ARENA_W, ARENA_H, 728, 360);
+    expect(cam.scale).toBeCloseTo(728 / ARENA_W, 9);
+    const view = viewSize(cam, 728, 360);
+    expect(view.w).toBeLessThanOrEqual(ARENA_W + 1e-9);
+    expect(view.h).toBeLessThanOrEqual(ARENA_H + 1e-9);
+    expect(view.w).toBeGreaterThan(view.h * (16 / 9));
+  });
+
+  it("fits the ultrawide 853x360 backing by zooming to the arena width", () => {
+    const cam = createCamera(ARENA_W, ARENA_H, 853, 360);
+    expect(cam.scale).toBeCloseTo(853 / ARENA_W, 9);
+    const view = viewSize(cam, 853, 360);
+    expect(view.w).toBeLessThanOrEqual(ARENA_W + 1e-9);
+    expect(view.h).toBeLessThanOrEqual(ARENA_H + 1e-9);
+  });
+
+  it("keeps the widened camera inside the arena bounds", () => {
+    const cam = createCamera(ARENA_W, ARENA_H, 728, 360);
+    for (let i = 0; i < 200; i += 1) {
+      updateCamera(cam, -5000, -5000, ARENA_W, ARENA_H, 1 / 60, 728, 360);
+    }
+    expect(cam.x).toBeGreaterThanOrEqual(0);
+    expect(cam.y).toBeGreaterThanOrEqual(0);
+    expect(cam.x).toBeLessThanOrEqual(ARENA_W);
+    expect(cam.y).toBeLessThanOrEqual(ARENA_H);
+    for (let i = 0; i < 200; i += 1) {
+      updateCamera(cam, 99999, 99999, ARENA_W, ARENA_H, 1 / 60, 728, 360);
+    }
+    expect(cam.x).toBeGreaterThanOrEqual(0);
+    expect(cam.y).toBeGreaterThanOrEqual(0);
+    expect(cam.x).toBeLessThanOrEqual(ARENA_W);
+    expect(cam.y).toBeLessThanOrEqual(ARENA_H);
+  });
+});

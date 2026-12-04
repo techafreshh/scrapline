@@ -9,9 +9,18 @@ export const CAMERA_ZOOM = 0.5;
 export const CAMERA_LOOKAHEAD = 96;
 /** Per-frame exponential smoothing toward the clamped target. */
 export const CAMERA_LERP = 0.1;
-/** Backing-store size the clamp math assumes (matches #game 640x360). */
+/** Backing-store size the clamp math assumes (matches #game 640x360).
+ * Issue #459 passes the live viewport backing per frame; these stay the
+ * 16:9 defaults for callers that omit the canvas size. */
 const CLAMP_CANVAS_W = 640;
 const CLAMP_CANVAS_H = 360;
+
+/** Resolve a live canvas dimension onto the 640x360 default. */
+function resolveCanvasDim(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : fallback;
+}
 /** FFA-vs-bots match size: the local player plus three scripted bots. */
 export const MATCH_SPAWN_COUNT = 4;
 /** Gap between adjacent match spawns in world px (clustered in one view). */
@@ -92,25 +101,41 @@ export interface Camera {
 }
 
 /**
- * Min scale so the 640x360 backing-store view fits inside the arena
- * (no out-of-arena sky bands). For the default 1280x640 arena this is
- * max(640/1280, 360/640) = 0.5625, so the fitted view is 1137x640.
+ * Min scale so the backing-store view fits inside the arena (no
+ * out-of-arena sky bands). Defaults to the 640x360 store, so the
+ * default 1280x640 arena still reads max(640/1280, 360/640) = 0.5625
+ * (fitted view 1137x640); a wider viewport backing (issue #459:
+ * 728x360 at 1262x624) fits a slightly tighter scale instead.
  * Non-finite or non-positive dims read 0 (never a fit floor).
  */
-export function fitScaleForArena(arenaW: number, arenaH: number): number {
-  const w =
-    Number.isFinite(arenaW) && arenaW > 0 ? CLAMP_CANVAS_W / arenaW : 0;
-  const h =
-    Number.isFinite(arenaH) && arenaH > 0 ? CLAMP_CANVAS_H / arenaH : 0;
+export function fitScaleForArena(
+  arenaW: number,
+  arenaH: number,
+  canvasW: number = CLAMP_CANVAS_W,
+  canvasH: number = CLAMP_CANVAS_H,
+): number {
+  const cw = resolveCanvasDim(canvasW, CLAMP_CANVAS_W);
+  const ch = resolveCanvasDim(canvasH, CLAMP_CANVAS_H);
+  const w = Number.isFinite(arenaW) && arenaW > 0 ? cw / arenaW : 0;
+  const h = Number.isFinite(arenaH) && arenaH > 0 ? ch / arenaH : 0;
   return Math.max(w, h);
 }
 
-/** Fresh camera centered on the arena at the default zoom (fit to arena). */
-export function createCamera(arenaW: number, arenaH: number): Camera {
+/** Fresh camera centered on the arena at the default zoom (fit to arena).
+ * Issue #459 threads the live viewport backing so a wider store fits
+ * without overscanning; omitted sizes read the 640x360 default. */
+export function createCamera(
+  arenaW: number,
+  arenaH: number,
+  canvasW: number = CLAMP_CANVAS_W,
+  canvasH: number = CLAMP_CANVAS_H,
+): Camera {
+  const cw = resolveCanvasDim(canvasW, CLAMP_CANVAS_W);
+  const ch = resolveCanvasDim(canvasH, CLAMP_CANVAS_H);
   return {
     x: arenaW / 2,
     y: arenaH / 2,
-    scale: Math.max(CAMERA_ZOOM, fitScaleForArena(arenaW, arenaH)),
+    scale: Math.max(CAMERA_ZOOM, fitScaleForArena(arenaW, arenaH, cw, ch)),
     zoom: 1,
     targetZoom: 1,
     trauma: 0,
@@ -132,9 +157,13 @@ function clampCenter(
   arenaW: number,
   arenaH: number,
   scale: number,
+  canvasW: number = CLAMP_CANVAS_W,
+  canvasH: number = CLAMP_CANVAS_H,
 ): { x: number; y: number } {
-  const halfW = CLAMP_CANVAS_W / (2 * scale);
-  const halfH = CLAMP_CANVAS_H / (2 * scale);
+  const cw = resolveCanvasDim(canvasW, CLAMP_CANVAS_W);
+  const ch = resolveCanvasDim(canvasH, CLAMP_CANVAS_H);
+  const halfW = cw / (2 * scale);
+  const halfH = ch / (2 * scale);
   const x =
     arenaW <= halfW * 2
       ? arenaW / 2
@@ -160,15 +189,19 @@ export function updateCamera(
   arenaW: number,
   arenaH: number,
   dtSeconds: number = 1 / 60,
+  canvasW: number = CLAMP_CANVAS_W,
+  canvasH: number = CLAMP_CANVAS_H,
 ): void {
-  const clamped = clampCenter(targetX, targetY, arenaW, arenaH, cam.scale);
+  const cw = resolveCanvasDim(canvasW, CLAMP_CANVAS_W);
+  const ch = resolveCanvasDim(canvasH, CLAMP_CANVAS_H);
+  const clamped = clampCenter(targetX, targetY, arenaW, arenaH, cam.scale, cw, ch);
   cam.x += (clamped.x - cam.x) * CAMERA_LERP;
   cam.y += (clamped.y - cam.y) * CAMERA_LERP;
   const dt = Math.max(0, dtSeconds);
   cam.zoom += (cam.targetZoom - cam.zoom) * Math.min(1, dt * ZOOM_LERP_RATE);
-  const minScale = Math.max(CLAMP_CANVAS_W / MAX_VIEW_W, CLAMP_CANVAS_H / MAX_VIEW_H);
-  cam.scale = Math.max(minScale, CAMERA_ZOOM * cam.zoom, fitScaleForArena(arenaW, arenaH));
-  const re = clampCenter(cam.x, cam.y, arenaW, arenaH, cam.scale);
+  const minScale = Math.max(cw / MAX_VIEW_W, ch / MAX_VIEW_H);
+  cam.scale = Math.max(minScale, CAMERA_ZOOM * cam.zoom, fitScaleForArena(arenaW, arenaH, cw, ch));
+  const re = clampCenter(cam.x, cam.y, arenaW, arenaH, cam.scale, cw, ch);
   cam.x = re.x;
   cam.y = re.y;
   cam.time += dt;

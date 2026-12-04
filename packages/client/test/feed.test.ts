@@ -1,7 +1,7 @@
 // Kill-feed overlay tests: weapon icon lookup, entry model, and the
-// timed fake-doc binder (colored names, icon between them, 6s fade,
-// removal, 5-entry cap). Fake elements only (no jsdom), mirroring the
-// ammo.test.ts builder style.
+// timed fake-doc binder (colored names, icon between them, 3.5s fade,
+// removal, 5-entry cap, local-or-last filter, 4s idle hide). Fake
+// elements only (no jsdom), mirroring the ammo.test.ts builder style.
 import { describe, expect, it } from "vitest";
 import { ENEMY_A_CSS, LOCAL_CSS } from "../src/view/character";
 import {
@@ -11,6 +11,7 @@ import {
   feedIconKeyFor,
   KILLFEED_FADE_MS,
   KILLFEED_HOLD_MS,
+  KILLFEED_IDLE_HIDE_MS,
   KILLFEED_MAX_ENTRIES,
   pushFeed,
   type FeedHandles,
@@ -122,9 +123,10 @@ function makeFeed(doc: FakeDoc): { handles: FeedHandles; feed: FakeEl } {
 }
 
 describe("feed timing constants", () => {
-  it("holds entries 6s, then fades ~0.5s before removal", () => {
-    expect(KILLFEED_HOLD_MS).toBe(6000);
+  it("holds entries 3.5s, then fades ~0.5s before removal, idle-hides at 4s", () => {
+    expect(KILLFEED_HOLD_MS).toBe(3500);
     expect(KILLFEED_FADE_MS).toBe(500);
+    expect(KILLFEED_IDLE_HIDE_MS).toBe(4000);
     expect(KILLFEED_MAX_ENTRIES).toBe(5);
   });
 });
@@ -170,6 +172,14 @@ describe("buildFeedEntry", () => {
     expect(entry.suicide).toBe(true);
     expect(entry.icon).toBe(null);
     expect(entry.killerColor).toBe(null);
+  });
+
+  it("marks local involvement either side (issue #463)", () => {
+    expect(buildFeedEntry("You", "Raptor", "rifle", 0, 1).local).toBe(true);
+    expect(buildFeedEntry("Raptor", "You", "rifle", 1, 0).local).toBe(true);
+    expect(buildFeedEntry("Raptor", "Viper", "rifle", 1, 2).local).toBe(false);
+    expect(buildFeedEntry(null, "You", null, null, 0).local).toBe(true);
+    expect(buildFeedEntry(null, "Viper", null, null, 2).local).toBe(false);
   });
 
   it("leaves colors null when the indices are unknown", () => {
@@ -225,7 +235,7 @@ describe("pushFeed structured entries", () => {
 });
 
 describe("pushFeed timing", () => {
-  it("pops flash, fades at 6s, and removes the entry after the fade", () => {
+  it("pops flash, fades at 3.5s, removes after the fade, idle-hides at 4s", () => {
     const doc = makeDoc();
     const { handles, feed } = makeFeed(doc);
     pushFeed(
@@ -240,12 +250,13 @@ describe("pushFeed timing", () => {
       700,
       KILLFEED_HOLD_MS,
       KILLFEED_HOLD_MS + KILLFEED_FADE_MS,
+      KILLFEED_IDLE_HIDE_MS,
     ]);
     // Flash pop settles; the entry stays visible.
     doc.timers.queue[0].fn();
     expect(node.getAttribute("class")).not.toContain("flash");
     expect(feed.children).toContain(node);
-    // At 6s the entry fades to opacity 0.
+    // At 3.5s the entry fades to opacity 0.
     doc.timers.queue[1].fn();
     expect(node.getAttribute("class")).toContain("fade");
     expect(node.style["opacity"] ?? node.getAttribute("data-opacity")).toBe(
@@ -259,19 +270,72 @@ describe("pushFeed timing", () => {
 });
 
 describe("pushFeed cap", () => {
-  it("keeps only the last 5 entries", () => {
+  it("keeps local rows up to the 5-entry cap", () => {
     const doc = makeDoc();
     const { handles, feed } = makeFeed(doc);
     for (let i = 0; i < 7; i += 1) {
-      pushFeed(handles, buildFeedEntry(`Raptor${i}`, "You", null, 1, 0));
+      pushFeed(handles, buildFeedEntry(`You${i}`, "Raptor", null, 0, 1));
     }
     expect(feed.children).toHaveLength(5);
+  });
+});
+
+describe("pushFeed restraint (issue #463)", () => {
+  it("keeps remote bursts to one row: the last kill", () => {
+    const doc = makeDoc();
+    const { handles, feed } = makeFeed(doc);
+    for (let i = 0; i < 4; i += 1) {
+      pushFeed(handles, buildFeedEntry(`Raptor${i}`, `Viper${i}`, null, 1, 2));
+    }
+    expect(feed.children).toHaveLength(1);
     expect((feed.children[0] as FakeEl).textContent).toBe(
-      "Raptor2 \u25B8 You",
+      "Raptor3 \u25B8 Viper3",
     );
-    expect((feed.children[4] as FakeEl).textContent).toBe(
-      "Raptor6 \u25B8 You",
-    );
+  });
+
+  it("accumulates local rows while remote rows collapse to the last", () => {
+    const doc = makeDoc();
+    const { handles, feed } = makeFeed(doc);
+    pushFeed(handles, buildFeedEntry("You", "Viper", null, 0, 2));
+    pushFeed(handles, buildFeedEntry("Raptor", "Viper", null, 1, 2));
+    pushFeed(handles, buildFeedEntry("Raptor", "Blitz", null, 1, 3));
+    pushFeed(handles, buildFeedEntry("You", "Blitz", null, 0, 3));
+    expect(feed.children).toHaveLength(3);
+    const texts = feed.children.map((kid) => (kid as FakeEl).textContent);
+    expect(texts).toContain("You \u25B8 Viper");
+    expect(texts).toContain("You \u25B8 Blitz");
+    expect(texts).toContain("Raptor \u25B8 Blitz");
+    expect(texts).not.toContain("Raptor \u25B8 Viper");
+  });
+
+  it("hides the container after 4s idle and re-shows on the next push", () => {
+    const doc = makeDoc();
+    const { handles, feed } = makeFeed(doc);
+    pushFeed(handles, buildFeedEntry("You", "Viper", null, 0, 2));
+    expect(feed.style["display"]).toBe("");
+    // Hold (3500) and idle-hide (4000) collide at 4000ms: the idle hide
+    // is the last 4000ms timer in the queue.
+    const idles = doc.timers.queue.filter((timer) => timer.ms === KILLFEED_IDLE_HIDE_MS);
+    expect(idles.length).toBeGreaterThanOrEqual(1);
+    const hide = idles.at(-1);
+    expect(hide).toBeDefined();
+    hide?.fn();
+    expect(feed.style["display"]).toBe("none");
+    pushFeed(handles, buildFeedEntry("You", "Blitz", null, 0, 3));
+    expect(feed.style["display"]).toBe("");
+  });
+
+  it("never hides a re-armed feed on a stale timer", () => {
+    const doc = makeDoc();
+    const { handles, feed } = makeFeed(doc);
+    pushFeed(handles, buildFeedEntry("You", "Viper", null, 0, 2));
+    const first = doc.timers.queue.find((timer) => timer.ms === KILLFEED_IDLE_HIDE_MS);
+    pushFeed(handles, buildFeedEntry("You", "Blitz", null, 0, 3));
+    first?.fn();
+    expect(feed.style["display"]).toBe("");
+    const last = doc.timers.queue.filter((timer) => timer.ms === KILLFEED_IDLE_HIDE_MS).at(-1);
+    last?.fn();
+    expect(feed.style["display"]).toBe("none");
   });
 });
 

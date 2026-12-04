@@ -208,8 +208,9 @@ describe("pushKillfeed flash", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0].classNames.has("flash")).toBe(true);
     expect(entries[0].classNames.has("kill-entry")).toBe(true);
-    // Flash pop, 6s hold, then fade + removal: three timers per entry.
-    expect(timers).toHaveLength(3);
+    // Flash pop, 3.5s hold, fade + removal, plus the 4s idle hide:
+    // four timers per entry (issue #463).
+    expect(timers).toHaveLength(4);
     timers[0]();
     expect(entries[0].classNames.has("flash")).toBe(false);
     expect(entries[0].classNames.has("kill-entry")).toBe(true);

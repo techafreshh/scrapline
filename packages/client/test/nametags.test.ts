@@ -10,11 +10,13 @@ import {
   clampSelfToView,
   isOwnTag,
   isSelfTag,
+  NAMETAG_ENEMY_RANGE_PX,
   selfIdFor,
   selfPulseFor,
   selfTagTextFor,
   shouldShowTag,
   tagColorFor,
+  tagDistancePx,
   tagTextFor,
   updateNametags,
   type NametagHandles,
@@ -621,6 +623,76 @@ describe("self marker always-on (issue #418)", () => {
     expect(own.getAttribute("class")).toBe("nametag own self");
     expect(own.textContent).toBe("You");
     expect(own.style["color"]).toBe(LOCAL_CSS);
+  });
+});
+
+describe("enemy range cull (issue #463)", () => {
+  it("exposes the 400px enemy range contract", () => {
+    expect(NAMETAG_ENEMY_RANGE_PX).toBe(400);
+    expect(tagDistancePx(3, 4, 0, 0)).toBe(5);
+    expect(tagDistancePx(0, 0, Number.NaN, 0)).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it("shows enemies inside 400px and drops those past it", () => {
+    const { handles, container } = makeHarness();
+    // Focus at the local center (0, 0); enemy center at (399, 0) reads
+    // 399px and stays, at (401, 0) reads 401px and drops. The
+    // PLAYER_WIDTH/2 offset (13px) is accounted in the placement. The
+    // 2000px-wide canvas keeps both anchors onscreen so only the range
+    // cull decides.
+    const wide = { x: 0, y: 0, scale: 1 } as unknown as Parameters<typeof updateNametags>[1]["camera"];
+    updateNametags(handles, {
+      players: [
+        { id: 0, x: -13, y: -29, alive: true },
+        { id: 1, x: 386, y: -29, alive: true },
+      ],
+      camera: wide,
+      canvasW: 2000,
+      canvasH: 1000,
+      show: true,
+      focusX: 0,
+      focusY: 0,
+    });
+    expect(
+      container.children.map((kid) => kid.getAttribute("data-player")),
+    ).toContain("1");
+    updateNametags(handles, {
+      players: [
+        { id: 0, x: -13, y: -29, alive: true },
+        { id: 1, x: 388, y: -29, alive: true },
+      ],
+      camera: wide,
+      canvasW: 2000,
+      canvasH: 1000,
+      show: true,
+      focusX: 0,
+      focusY: 0,
+    });
+    const ids = container.children.map((kid) =>
+      kid.getAttribute("data-player"),
+    );
+    expect(ids).toContain("0");
+    expect(ids).not.toContain("1");
+  });
+
+  it("exempts self from the range cull at any distance", () => {
+    const { handles, container } = makeHarness();
+    updateNametags(handles, {
+      players: [{ id: 0, x: 100000, y: 50000, alive: true }],
+      camera: headOnCamera(),
+      canvasW: 640,
+      canvasH: 360,
+      show: true,
+      focusX: 0,
+      focusY: 0,
+    });
+    const ids = container.children.map((kid) =>
+      kid.getAttribute("data-player"),
+    );
+    expect(ids).toContain("0");
+    expect(ids).toContain("self-ground-0");
   });
 });
 

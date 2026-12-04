@@ -271,7 +271,7 @@ test("GET /hud.css serves the HP flash and own-kill rules (issue #318)", async (
   assert.doesNotMatch(hud.text, /#[0-9a-fA-F]{6}/, "hud.css stays token-only");
 });
 
-test("GET / mounts the HU-01 four-corner clusters plus reticle set (issue #349)", async () => {
+test("GET / mounts the HU-01 four-corner clusters plus reticle set (issues #349/#463)", async () => {
   const root = await get("/");
   assert.equal(root.status, 200);
   for (const id of [
@@ -280,7 +280,6 @@ test("GET / mounts the HU-01 four-corner clusters plus reticle set (issue #349)"
     "killfeed",
     "ammo-module",
     "ammo-mags",
-    "hud-grenade-pips",
     "crosshair",
     "scope",
     "scope-ring",
@@ -291,6 +290,14 @@ test("GET / mounts the HU-01 four-corner clusters plus reticle set (issue #349)"
     assert.match(root.text, new RegExp(`id="${id}"`), `served HTML must mount #${id}`);
   }
   assert.match(root.text, /id="crosshair"[^>]*data-weapon="pistol"/);
+  // Restraint (issue #463): the cluster duplicate readouts are gone;
+  // the module remains the single ammo readout.
+  for (const id of ["hud-grenade-pips", "hud-weapon", "hud-ammo", "hud-grenades"]) {
+    assert.doesNotMatch(root.text, new RegExp(`id="${id}"`), `served HTML must drop #${id}`);
+  }
+  for (const id of ["ammo-module", "ammo-name", "ammo-counts", "ammo-pips"]) {
+    assert.match(root.text, new RegExp(`id="${id}"`), `served HTML must keep module #${id}`);
+  }
   // The centre chip is a stage-level sibling of the left strip (never
   // nested inside it) so left:50% truly centres on the viewport.
   const hudOpen = root.text.indexOf('<div id="hud"');

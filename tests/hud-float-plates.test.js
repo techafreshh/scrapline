@@ -53,19 +53,15 @@ function declarationValue(body, prop) {
   return match === null ? null : match[1].trim();
 }
 
-test("nametags ride the tailed tooltip plate at full scale with a currentColor rail", () => {
+test("nametags ride a transparent text label with a currentColor rail (issue #463)", () => {
   const source = css();
   const bodies = ruleBodies(source, "#nametags > div");
-  assert.ok(bodies.length >= 1, "chrome.css must plate #nametags > div");
+  assert.ok(bodies.length >= 1, "chrome.css must style #nametags > div");
   const merged = bodies.join("\n");
-  assert.match(merged, /url\("\.\.\/assets\/atlas\/ui\/tooltip\.png"\)/, "nametag plate must be ui/tooltip.png");
-  assert.match(merged, /border-image-slice\s*:\s*8\s+8\s+20\s+8\s+fill/, "nametag slice must be 8 8 20 8 fill");
-  assert.match(merged, /border-image-width\s*:\s*8px\s+8px\s+20px\s+8px/, "nametag widths must be 8px 8px 20px 8px");
-  assert.match(merged, /border-image-repeat\s*:\s*stretch/, "nametag repeat must be stretch");
-  assert.match(merged, /image-rendering\s*:\s*pixelated/, "nametag plate must stay pixelated");
-  // Full-scale 1:1 rendering on the 4px grid (the .sl-tooltip idiom
-  // verbatim): every slice and width token divides by 4, so the
-  // chrome-art 9-slice guardrail holds with zero resampling.
+  // Restraint: no tooltip plate — a transparent text label.
+  assert.doesNotMatch(merged, /border-image-source/, "nametag must not carry a plate image");
+  assert.doesNotMatch(merged, /tooltip\.png/, "nametag must not reference the tooltip plate");
+  assert.match(merged, /background\s*:\s*transparent/, "nametag must read transparent");
   // The team rail: an inset currentColor shadow (no hardcoded hex),
   // so paintTag's style.color keeps carrying the teamCss colour.
   const shadow = declarationValue(merged, "box-shadow");
@@ -164,7 +160,9 @@ test("toast stack takes the panel frame with an :empty guard", () => {
 
 test("new plates never tile: stretch only, pixelated, ui/ art on disk", () => {
   const source = css();
-  for (const selector of ["#nametags > div", "#padlabels > div", "#killfeed .kill-entry", "#toast"]) {
+  // Nametags are exempt (issue #463): a transparent text label with
+  // no plate, so the stretch/pixelated plate guardrail skips them.
+  for (const selector of ["#padlabels > div", "#killfeed .kill-entry", "#toast"]) {
     const merged = ruleBodies(source, selector).join("\n");
     assert.doesNotMatch(merged, /background-repeat\s*:\s*repeat\b/, `${selector} must never set a repeating background`);
     assert.doesNotMatch(

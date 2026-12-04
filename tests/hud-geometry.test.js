@@ -85,8 +85,8 @@ test("GET /hud.css carries the A8 geometry floors (issue #380)", async () => {
   // HP value scales past 18px/27px; counts past 22px/33px.
   assert.match(hud.text, /max\(24px, 3\.4vh\)/, "HP value must scale from a 24px floor");
   assert.match(hud.text, /max\(22px, 3\.1vh\)/, "ammo counts must scale from a 22px floor");
-  // Status grenade pips clear 20px; timer stays primary over the score.
-  assert.match(hud.text, /max\(20px, 2\.8vh\)/, "status grenade pips must clear 20px");
+  // Restraint (issue #463): the status grenade pips are gone (the
+  // module pips carry grenades); timer stays primary over the score.
   assert.match(hud.text, /max\(26px, 3\.8vh\)/, "timer must scale from a 26px floor");
   assert.match(hud.text, /max\(11px, 1\.7vh\)/, "score must stay secondary");
 });
@@ -150,5 +150,8 @@ test("GET / still mounts every HUD cluster id the geometry sizes", async () => {
   for (const id of ["hud-status", "hud-health", "hud-center", "hud-timer", "ammo-module", "ammo-counts"]) {
     assert.match(root.text, new RegExp(`id="${id}"`), `served HTML must mount #${id}`);
   }
-  assert.match(fs.readFileSync(SRC_HTML, "utf8"), /id="hud-grenade-pips"/);
+  // Restraint (issue #463): the cluster grenade pips are gone; the
+  // module pips remain the single grenade readout.
+  assert.doesNotMatch(fs.readFileSync(SRC_HTML, "utf8"), /id="hud-grenade-pips"/);
+  assert.match(fs.readFileSync(SRC_HTML, "utf8"), /id="ammo-pips"/);
 });

@@ -1,8 +1,9 @@
-// HUD status cluster containment contract tests (issue #385):
+// HUD status cluster containment contract tests (issue #463):
 // black-box HTTP probes for /hud.css + /layers.css plus static scans
-// proving every #hud-status child sits inside the plate's inner box at
-// 1280x720 and 1920x1080 with no overlaps, the #380 floors survive, and
-// world-space tags stay out from under the plate. Mirrors
+// proving the restrained #hud-status grid (health plus bar, fuel,
+// fuel-hidden collapse) sits inside the plate's inner box at
+// 1280x720 and 1920x1080 with no overlaps, the #380 floors survive,
+// and world-space tags stay out from under the plate. Mirrors
 // tests/hud-geometry.test.js (freePort + spawned server.js + get()).
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -86,7 +87,7 @@ after(() => {
   }
 });
 
-test("GET /hud.css carries the status grid plate (issue #385)", async () => {
+test("GET /hud.css carries the status grid plate (issue #463)", async () => {
   const hud = await get("/hud.css");
   assert.equal(hud.status, 200);
   assert.match(hud.contentType, /text\/css/);
@@ -94,94 +95,61 @@ test("GET /hud.css carries the status grid plate (issue #385)", async () => {
   assert.match(hud.text, /display:\s*grid/, "status cluster must lay out as a grid");
 });
 
-test("static status grid pins HP plus bar, fuel, and third row cells", () => {
+test("static status grid pins HP plus bar on row 1 and fuel on row 2", () => {
   const source = fs.readFileSync(HUD_CSS, "utf8");
-  // Four traced columns (value, flexible, weapon, ammo) over three rows:
-  // HP value plus bar share row 1, fuel spans row 2, grenades plus pips
-  // plus weapon plus ammo share row 3 — the issue's single padded grid.
+  // Two traced columns (value, flexible) over two rows: HP value plus
+  // bar share row 1, fuel spans row 2 — the restrained single grid.
   assert.match(
     source,
     /grid-template-columns:[^;]*auto[^;]*minmax\(0,\s*1fr\)/,
-    "grid must trace value plus flexible plus trailing columns",
+    "grid must trace value plus flexible columns",
   );
-  assert.match(source, /grid-template-rows:[^;]*auto[^;]*auto[^;]*auto/, "grid must carry three rows");
-  // Row 1: HP wrapper in column 1, HP bar across the trailing columns.
+  assert.match(source, /grid-template-rows:[^;]*auto[^;]*auto/, "grid must carry two rows");
+  assert.doesNotMatch(source, /grid-template-rows:[^;]*auto[^;]*auto[^;]*auto/, "grid must not carry a third row");
+  // Row 1: HP wrapper in column 1, HP bar in column 2.
   assert.match(source, /#hud-status > div:first-child[\s\S]{0,400}grid-row:\s*1/, "HP wrapper must sit on row 1");
-  assert.match(source, /#hud-status > \.hp-bar[\s\S]{0,400}grid-column:\s*2 \/ -1/, "HP bar must span row 1");
+  assert.match(source, /#hud-status > \.hp-bar[\s\S]{0,400}grid-row:\s*1/, "HP bar must sit on row 1");
   // Row 2: fuel bar spans the full inner width on its own row.
   assert.match(source, /#hud-status > \.hud-bar:not\(\.hp-bar\)[\s\S]{0,400}grid-column:\s*1 \/ -1/, "fuel bar must span row 2");
-  // Row 3: grenades, pips, weapon, ammo each own one column of row 3.
-  const row3 = [
-    ["#hud-grenades", 1],
-    ["#hud-grenade-pips", 2],
-    ["#hud-weapon", 3],
-    ["#hud-ammo", 4],
-  ];
-  for (const [sel, col] of row3) {
-    const escaped = sel.replace(/[#.]/g, (c) => `\\${c}`);
-    const re = new RegExp(`${escaped},\\s*\\n${escaped}\\s*\\{[^}]*grid-row:\\s*3`);
-    assert.match(source, re, `${sel} must sit on row 3`);
-    const reCol = new RegExp(`${escaped},\\s*\\n${escaped}\\s*\\{[^}]*grid-column:\\s*${col}\\b`);
-    assert.match(source, reCol, `${sel} must own column ${col}`);
+  // Restraint: no row-3 duplicate cells remain.
+  for (const sel of ["#hud-grenades", "#hud-grenade-pips", "#hud-weapon", "#hud-ammo"]) {
+    assert.doesNotMatch(source, new RegExp(sel.replace(/[#.]/g, (c) => `\\${c}`)), `${sel} must be gone from hud.css`);
   }
+});
+
+test("static fuel-hidden collapses the plate to one row", () => {
+  const source = fs.readFileSync(HUD_CSS, "utf8");
+  assert.match(source, /#hud-status\.fuel-hidden/, "hud.css must carry the fuel-hidden collapse");
+  assert.match(source, /#hud-status\.fuel-hidden[\s\S]{0,400}grid-template-rows:\s*auto/, "fuel-hidden must collapse to a single row");
+  assert.match(source, /#hud-status\.fuel-hidden > \.hud-bar:not\(\.hp-bar\)[\s\S]{0,400}display:\s*none/, "fuel-hidden must hide the fuel bar");
 });
 
 test("static grid cells never overlap: every child owns one cell", () => {
   const source = fs.readFileSync(HUD_CSS, "utf8");
-  // Collect (column, row) per child selector; each pair must be unique
-  // so no two children share a cell and no child overlaps another.
-  const cells = [];
   const wants = [
-    ["#hud-status > div:first-child", "1", "1"],
-    ["#hud-status > .hp-bar", "2 / -1", "1"],
-    ["#hud-status > .hud-bar:not(.hp-bar)", "1 / -1", "2"],
-    ["#hud-grenades", "1", "3"],
-    ["#hud-grenade-pips", "2", "3"],
-    ["#hud-weapon", "3", "3"],
-    ["#hud-ammo", "4", "3"],
+    "#hud-status > div:first-child",
+    "#hud-status > .hp-bar",
+    "#hud-status > .hud-bar:not(.hp-bar)",
   ];
-  for (const [sel, col, row] of wants) {
+  for (const sel of wants) {
     const at = source.indexOf(sel);
     assert.ok(at !== -1, `hud.css must place ${sel}`);
-    cells.push(`${col}@${row}`);
   }
-  // Row-3 singletons are pairwise distinct; row-1/row-2 spans sit on
-  // their own rows, so no two children share a cell.
-  const singletons = cells.slice(3);
-  assert.equal(new Set(singletons).size, singletons.length, "row-3 cells must be distinct");
-  assert.ok(cells[0] !== cells[1], "HP value and HP bar must not share a cell");
+  assert.ok(source.indexOf("#hud-status > div:first-child") !== source.indexOf("#hud-status > .hp-bar"), "HP value and HP bar must not share a cell");
 });
 
 test("static grid children stay inside the inner box at both sizes", () => {
   const source = fs.readFileSync(HUD_CSS, "utf8");
   // Plate caps from the same values the server answers: max 304px wide
   // with 16px side padding plus a 2px border per side, so the inner box
-  // is 268px at the cap. Bars ride width 100% of their cell, text cells
-  // clip with min-width 0 plus ellipsis — grid math keeps every child
-  // inside regardless of viewport.
+  // is 268px at the cap. Bars ride width 100% of their cell — grid math
+  // keeps every child inside regardless of viewport.
   assert.match(source, /max-width:\s*304px/, "plate must cap at 304px");
   assert.match(source, /#hud-status > \.hp-bar[\s\S]{0,400}width:\s*100%/, "HP bar must fill its cell");
   assert.match(source, /#hud-status > \.hud-bar:not\(\.hp-bar\)[\s\S]{0,400}width:\s*100%/, "fuel bar must fill its row");
-  for (const sel of ["#hud-grenades", "#hud-weapon", "#hud-ammo"]) {
-    const at = source.indexOf(sel);
-    assert.ok(at !== -1, `hud.css must bound ${sel}`);
-    const block = source.slice(at, at + 600);
-    assert.match(block, /min-width:\s*0/, `${sel} must shrink inside its cell`);
-    assert.match(block, /max-width:\s*100%/, `${sel} must never exceed its cell`);
-    assert.match(block, /overflow:\s*hidden/, `${sel} must clip to its cell`);
-  }
   assert.match(source, /overflow:\s*hidden/, "plate must clip stray bitmap overflow");
-  // Numeric containment at both acceptance viewports, read from the
-  // same floors the stylesheet declares: status grenade pips at
-  // max(20px, 2.8vh) clear the 268px inner cap with wide margin, and
-  // the fixed row-3 trio (pips plus gaps) stays under half the cap.
-  for (const vh of [720, 1080]) {
-    const pip = Math.max(20, vh * 0.028);
-    const trio = pip * 3 + 8 * 2 + 24;
-    assert.ok(trio < 268, `${vh}p row-3 pips ${trio.toFixed(1)}px must fit the 268px inner box`);
-    const inner = 304 - 2 * 2 - 2 * 16;
-    assert.equal(inner, 268, "inner box must read 268px at the cap");
-  }
+  const inner = 304 - 2 * 2 - 2 * 16;
+  assert.equal(inner, 268, "inner box must read 268px at the cap");
 });
 
 test("static plate keeps the #380 floors (108px tall, 18px HP)", () => {
@@ -222,10 +190,13 @@ test("static cluster upholds the hud.css token/image/layer bans", () => {
   assert.doesNotMatch(source, /z-index/, "stacking stays owned by layers.css");
 });
 
-test("GET / still mounts every status child the grid places", async () => {
+test("GET / mounts the restrained status cluster without duplicate readouts", async () => {
   const root = await get("/");
   assert.equal(root.status, 200);
-  for (const id of ["hud-status", "hud-health", "hud-grenade-pips", "hud-weapon", "hud-ammo", "nametags", "padlabels"]) {
+  for (const id of ["hud-status", "hud-health", "hud-fuel", "nametags", "padlabels"]) {
     assert.match(root.text, new RegExp(`id="${id}"`), `served HTML must mount #${id}`);
+  }
+  for (const id of ["hud-grenades", "hud-grenade-pips", "hud-weapon", "hud-ammo"]) {
+    assert.doesNotMatch(root.text, new RegExp(`id="${id}"`), `served HTML must drop #${id}`);
   }
 });

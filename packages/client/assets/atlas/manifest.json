@@ -1378,5 +1378,17 @@
     "atlas": "icons.json",
     "w": 40,
     "h": 40
+  },
+  "soldier.idle.1": {
+    "file": "characters/soldier_idle_b.png",
+    "atlas": "characters.json",
+    "w": 80,
+    "h": 110
+  },
+  "soldier.jet.1": {
+    "file": "characters/soldier_jump_b.png",
+    "atlas": "characters.json",
+    "w": 80,
+    "h": 110
   }
 }

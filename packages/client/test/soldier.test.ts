@@ -29,6 +29,15 @@ import {
   weaponLength,
   WEAPON_DEFS,
 } from "../src/view/soldier";
+import {
+  SOLDIER_SPRITE_FILES,
+  SOLDIER_SPRITE_KEYS,
+  soldierIdleKey,
+  soldierJetKey,
+  soldierKeepsAuthoredHues,
+  soldierSpriteFile,
+  soldierSpriteKey,
+} from "../src/render/soldier";
 
 function floorY(): number {
   // Default arena: 20 rows, floor top at row 18 => y=576; standing height 58.
@@ -330,5 +339,157 @@ describe("tint families", () => {
       ),
     );
     expect(hues.size).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ME-08 sheet wiring (issue #461)", () => {
+  it("names the second idle/jet frames with staged atlas files", () => {
+    expect(SOLDIER_SPRITE_KEYS.idle1).toBe("soldier.idle.1");
+    expect(SOLDIER_SPRITE_KEYS.jet1).toBe("soldier.jet.1");
+    expect(SOLDIER_SPRITE_FILES["soldier.idle.1"]).toBe(
+      "characters/soldier_idle_b.png",
+    );
+    expect(SOLDIER_SPRITE_FILES["soldier.jet.1"]).toBe(
+      "characters/soldier_jump_b.png",
+    );
+    expect(soldierSpriteFile("soldier.idle.1")).toBe(
+      "characters/soldier_idle_b.png",
+    );
+    expect(soldierSpriteFile("soldier.jet.1")).toBe(
+      "characters/soldier_jump_b.png",
+    );
+    expect(soldierSpriteFile("soldier.run.3")).toBe(
+      "characters/soldier_skid.png",
+    );
+    expect(soldierSpriteFile("soldier.nope")).toBeNull();
+  });
+
+  it("keeps authored hues on soldier cards and tints bot cards", () => {
+    for (const key of Object.values(SOLDIER_SPRITE_KEYS)) {
+      expect(soldierKeepsAuthoredHues(key)).toBe(true);
+    }
+    expect(soldierKeepsAuthoredHues("adventurer.idle")).toBe(false);
+    expect(soldierKeepsAuthoredHues("fx.flame.0")).toBe(false);
+    expect(soldierKeepsAuthoredHues("soldier.run.9")).toBe(true);
+    expect(soldierKeepsAuthoredHues(null)).toBe(false);
+    expect(soldierKeepsAuthoredHues(42)).toBe(false);
+  });
+
+  it("breathes idle across the slow tick window", () => {
+    expect(soldierIdleKey(undefined)).toBe("soldier.idle");
+    expect(soldierIdleKey(Number.NaN)).toBe("soldier.idle");
+    expect(soldierIdleKey(0)).toBe("soldier.idle");
+    expect(soldierIdleKey(44)).toBe("soldier.idle");
+    expect(soldierIdleKey(45)).toBe("soldier.idle.1");
+    expect(soldierIdleKey(89)).toBe("soldier.idle.1");
+    expect(soldierIdleKey(90)).toBe("soldier.idle");
+    expect(soldierSpriteKey({})).toBe("soldier.idle");
+    expect(soldierSpriteKey({ tick: 0 })).toBe("soldier.idle");
+    expect(soldierSpriteKey({ tick: 45 })).toBe("soldier.idle.1");
+  });
+
+  it("flickers the jet tuck on the flame cadence", () => {
+    expect(soldierJetKey(undefined)).toBe("soldier.jet");
+    expect(soldierJetKey(0)).toBe("soldier.jet");
+    expect(soldierJetKey(5)).toBe("soldier.jet");
+    expect(soldierJetKey(6)).toBe("soldier.jet.1");
+    expect(soldierJetKey(11)).toBe("soldier.jet.1");
+    expect(soldierJetKey(12)).toBe("soldier.jet");
+    expect(soldierSpriteKey({ tuck: true })).toBe("soldier.jet");
+    expect(soldierSpriteKey({ tuck: true, tick: 6 })).toBe("soldier.jet.1");
+  });
+
+  it("keeps dead/crouch/fall on single cards across ticks", () => {
+    for (const tick of [undefined, 0, 6, 45, 1000]) {
+      expect(soldierSpriteKey({ deadPose: true, tick })).toBe("soldier.dead");
+      expect(soldierSpriteKey({ crouching: true, tick })).toBe(
+        "soldier.crouch",
+      );
+      expect(soldierSpriteKey({ falling: true, tick })).toBe("soldier.fall");
+      expect(soldierSpriteKey({ hurtFlash: true, tick })).toBe("soldier.fall");
+    }
+    // The 4-frame run cycle still advances by leg phase, not tick.
+    expect(soldierSpriteKey({ swing: 4, legPhase: 0, tick: 45 })).toBe(
+      "soldier.run.0",
+    );
+    expect(soldierSpriteKey({ swing: 4, legPhase: Math.PI, tick: 45 })).toBe(
+      "soldier.run.2",
+    );
+  });
+
+  it("stages all eleven ME-08 cards in the committed atlas", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const url = await import("node:url");
+    const here = path.dirname(url.fileURLToPath(import.meta.url));
+    const atlasDir = path.resolve(here, "..", "assets", "atlas");
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(atlasDir, "manifest.json"), "utf8"),
+    ) as Record<string, { file: string; atlas: string; w: number; h: number }>;
+    const characters = JSON.parse(
+      fs.readFileSync(path.join(atlasDir, "characters.json"), "utf8"),
+    ) as { frames: Record<string, { file: string; x: number; y: number; w: number; h: number }> };
+    for (const key of Object.values(SOLDIER_SPRITE_KEYS)) {
+      const file = soldierSpriteFile(key);
+      expect(file, `${key} stages a file`).not.toBeNull();
+      expect(manifest[key]).toEqual({
+        file,
+        atlas: "characters.json",
+        w: 80,
+        h: 110,
+      });
+      expect(characters.frames[key]).toEqual({ file, x: 0, y: 0, w: 80, h: 110 });
+      expect(
+        fs.existsSync(path.join(atlasDir, file as string)),
+        `${file} exists on disk`,
+      ).toBe(true);
+    }
+  });
+});
+
+describe("roster variants stay distinguishable (issue #461)", () => {
+  function rgb(css: string): [number, number, number] {
+    const n = Number.parseInt(css.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function luma(css: string): number {
+    const f = (c: number): number => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    const [r, g, b] = rgb(css);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+
+  function rgbDistance(a: string, b: string): number {
+    const [r1, g1, b1] = rgb(a);
+    const [r2, g2, b2] = rgb(b);
+    return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+  }
+
+  it("separates the three roster accents at full colour", () => {
+    const accents = [soldierAccentFor(0), soldierAccentFor(1), soldierAccentFor(2)];
+    // Pairwise RGB distance clears 50 (orange vs amber is the closest
+    // pair at 57; cyan clears 300 against both warm families).
+    for (let a = 0; a < accents.length; a += 1) {
+      for (let b = a + 1; b < accents.length; b += 1) {
+        expect(rgbDistance(accents[a], accents[b])).toBeGreaterThanOrEqual(50);
+      }
+    }
+  });
+
+  it("separates the three roster accents in greyscale", () => {
+    const accents = [soldierAccentFor(0), soldierAccentFor(1), soldierAccentFor(2)];
+    // Pairwise relative-luminance delta clears 0.08 (cyan vs amber is
+    // the closest pair at ~0.09), so the variants survive a
+    // desaturated read as well as a colour one.
+    for (let a = 0; a < accents.length; a += 1) {
+      for (let b = a + 1; b < accents.length; b += 1) {
+        expect(Math.abs(luma(accents[a]) - luma(accents[b]))).toBeGreaterThanOrEqual(
+          0.08,
+        );
+      }
+    }
   });
 });

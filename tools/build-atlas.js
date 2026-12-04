@@ -752,6 +752,20 @@ function main() {
     fail(err && err.message ? err.message : String(err));
   }
 
+  // Soldier art phase (issue #461): slice the committed ME-08 sheet
+  // (SH-05, tools/slice-soldier.js) into the soldier.* cards, replacing
+  // the vendor Soldier bytes in place under the same keys, files, and
+  // 80x110 boxes, plus the idle.1/jet.1 second frames. Runs after the
+  // vendor phase so the replacements win; deterministic, so committed
+  // bytes equal rebuilt bytes; failures name slice-soldier, never this.
+  try {
+    const { sliceSoldier } = require("./slice-soldier.js");
+    const soldierWritten = sliceSoldier(ATLAS_SRC);
+    console.log(`build-atlas: soldier kit -> ${soldierWritten.length} soldier frames`);
+  } catch (err) {
+    fail(err && err.message ? err.message : String(err));
+  }
+
   // No-JS fallback phase (issue #350, SC-11): the procedural
   // single-image `<noscript>` plate joins the staged ui/ kit.
   // Deterministic, so committed bytes equal rebuilt bytes.
@@ -761,6 +775,19 @@ function main() {
     console.log(`build-atlas: noscript kit -> ${noscriptWritten.length} ui files`);
   } catch (err) {
     fail(err && err.message ? err.message : String(err));
+  }
+
+  // The file-merging slice phases above (chrome aliases, soldier
+  // idle.1/jet.1) land keys the vendor phase never saw, so reload the
+  // manifest file before validating: the in-memory index alone would
+  // report them missing and fail the build on shipped art.
+  try {
+    const merged = JSON.parse(fs.readFileSync(ATLAS_MANIFEST, "utf8"));
+    for (const [key, entry] of Object.entries(merged)) {
+      manifest[key] = entry;
+    }
+  } catch (err) {
+    fail(`cannot reload the atlas manifest: ${err.message}`);
   }
 
   // Renderer-reference validation: every quoted

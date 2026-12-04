@@ -143,6 +143,37 @@ Then crop the six cells with equal widths. If the model produced unequal widths,
 
 ---
 
+### SH-05 · Soldier sheet — the ME-08 kit in every pose
+**Use:** the in-match soldier (`soldier.*` atlas family). One row, eleven 80×110 cells.
+**Lane:** `Cut-out` · 11×1 grid · 880×110 logical.
+
+```text
+Generate a specimen sheet, not a scene. Eleven pixel art game character frames in one row,
+left to right, each 80 by 110 logical pixels, side-on facing right, on a flat solid #FF00FF
+background. The same rugged salvage soldier in every cell: helmet with a slit visor glowing
+#00E5FF, shoulder pauldron with a welded #FF6B35 stripe, a compact jetpack on the back, one
+hand resting on a slung rifle. Heavy 1-pixel #0b0f1a outline around the whole silhouette,
+two-tone shading with 1-bit dithering on the metal, no soft gradients, no glow bleed.
+Frames in order: idle; idle breath (torso one pixel higher, front heel lifted); run
+contact (front leg forward-down, back leg toe-off behind); run mid-stance; run opposite
+contact; run swing-through (front knee high); jet tuck (both knees up); jet deep tuck;
+crouch (folded legs, body lowered); fall dangle (legs straight down, toes pointed); dead
+(lying horizontal, visor dark, pauldron stripe still visible). Chunky 32-bit era pixel art
+at 8x pixel pitch, orthographic side view.
+Flat #FF00FF background, no text or lettering, strict pixel grid with hard edges,
+no anti-aliasing, no blur, no gradients, palette #0b0f1a #16213a #2a3550 #4a5a7f #00E5FF
+#a5f3fc #FF6B35 #eab308 #a3e635 #ef4444 #e8ecf4 #8a94a8 only.
+```
+
+**Ship as:** `soldier.idle/.idle.1`, `soldier.run.0..3`, `soldier.jet/.jet.1`,
+`soldier.crouch`, `soldier.fall`, `soldier.dead` via `tools/slice-soldier.js` (fixed 11-cell
+split, no re-boxing: every card shares one screen position so the walk cycle cannot pop).
+The three palette variants (player cyan, enemy orange, neutral third family) ride the
+existing roster tint at paint time, not the sheet — one master, three families. The jet
+exhaust flame is live `fx.flame.*` art while thrusting, never baked into the tuck cards.
+
+---
+
 ## Export spec
 
 | Property | Value |

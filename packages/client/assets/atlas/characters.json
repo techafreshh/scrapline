@@ -487,6 +487,20 @@
       "y": 0,
       "w": 80,
       "h": 110
+    },
+    "soldier.idle.1": {
+      "file": "characters/soldier_idle_b.png",
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 110
+    },
+    "soldier.jet.1": {
+      "file": "characters/soldier_jump_b.png",
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 110
     }
   }
 }

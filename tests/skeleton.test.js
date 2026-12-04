@@ -198,6 +198,10 @@ test("repo ships zero *.png/*.jpg images (benchmark/capture refs excepted)", () 
   // Slice-input exception (#346): the generated reference JPEGs under
   // docs/ui-prompts/results/ are the slicer tool's input corpus (inputs,
   // not shipped assets); they stay committed until sliced to PNG-8.
+  // PNG-master exception (issue #461): the SH-05 soldier sheet ships as a
+  // lossless PNG (no JPEG encoder exists in the dependency-free
+  // toolchain, and a fringe-free master keeps the chroma key exact) and
+  // is sliced by tools/slice-soldier.js like the JPEG corpus.
   const resultsRoot = path.join("docs", "ui-prompts", "results") + path.sep;
   const vendorRoot = path.join("packages", "client", "assets", "vendor") + path.sep;
   // Menu-kit exception (#348): the sliced ME-* plates ship committed PNGs
@@ -240,7 +244,10 @@ test("repo ships zero *.png/*.jpg images (benchmark/capture refs excepted)", () 
   const isSpriteCapture = (rel) =>
     rel.toLowerCase().endsWith(".png") && rel.startsWith(capturesRoot);
   const isSliceInput = (rel) =>
-    rel.toLowerCase().endsWith(".jpg") && rel.startsWith(resultsRoot);
+    (rel.toLowerCase().endsWith(".jpg") ||
+      (rel.toLowerCase().endsWith(".png") &&
+        path.basename(rel).startsWith("SH-05-"))) &&
+    rel.startsWith(resultsRoot);
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "artifacts" || entry.name === "captures") {

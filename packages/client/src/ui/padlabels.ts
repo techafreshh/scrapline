@@ -38,8 +38,9 @@ export const PADLABEL_LIFT_PX = 8;
   labels stay visible (issue #393). Pads farther away keep their
   canvas sprite (the affordance); only the DOM word is culled. */
 export const PADLABEL_RADIUS_PX = 260;
-/** Max pad labels on screen at once, nearest first (issue #393). */
-export const PADLABEL_MAX_VISIBLE = 3;
+/** Max pad labels on screen at once, nearest first (issue #463: the
+  single nearest pad; the nearest-first sort already yields it). */
+export const PADLABEL_MAX_VISIBLE = 1;
 /** World-px distance where the distance fade starts (full opacity). */
 export const PADLABEL_FADE_START_PX = 100;
 /** Opacity floor at the radius edge (issue #393). */

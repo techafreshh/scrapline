@@ -1434,6 +1434,7 @@ function frame(now: number): void {
         timeLimitTicks: world.timeLimitTicks,
         localAlive: local.alive,
         respawnTicks: local.respawnTicks,
+        thrusting: local.jetting === true,
       },
       cachedProfile.name,
     );
@@ -1472,6 +1473,22 @@ function frame(now: number): void {
     );
   }
   if (world !== null) {
+    // Restrained name tags (issue #463): enemy labels cull past 400px
+    // from the local-player center, mirroring the pad-label focus block
+    // below; without a local player the camera-center fallback inside
+    // the binder applies.
+    const tagFocus =
+      local !== undefined
+        ? {
+            focusX: local.x + PLAYER_WIDTH / 2,
+            focusY:
+              local.y +
+              (local.crouching
+                ? PLAYER_CROUCH_HEIGHT
+                : PLAYER_HEIGHT) /
+                2,
+          }
+        : { focusX: undefined, focusY: undefined };
     updateNametags(nametags, {
       players: world.players.map((row, rowIndex) =>
         rowIndex === 0
@@ -1485,6 +1502,8 @@ function frame(now: number): void {
       localId: 0,
       localName: cachedProfile.name,
       localPalette: cachedProfile.palette,
+      focusX: tagFocus.focusX,
+      focusY: tagFocus.focusY,
     });
     // Floating pad labels (issue #154): reconciled every animation
     // frame from the live pickup rows (change-guarded in the binder)

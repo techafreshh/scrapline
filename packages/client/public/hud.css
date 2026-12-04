@@ -81,24 +81,18 @@
   white-space: nowrap;
 }
 #stage #ammo-pips .pip.grenade-pip,
-#ammo-pips .pip.grenade-pip,
-#stage #hud-grenade-pips .pip.grenade-pip,
-#hud-grenade-pips .pip.grenade-pip {
+#ammo-pips .pip.grenade-pip {
   color: var(--color-cyan);
   border-color: var(--color-cyan);
 }
 #stage #ammo-pips .pip.grenade-pip.filled,
-#ammo-pips .pip.grenade-pip.filled,
-#stage #hud-grenade-pips .pip.grenade-pip.filled,
-#hud-grenade-pips .pip.grenade-pip.filled {
+#ammo-pips .pip.grenade-pip.filled {
   background-color: var(--color-cyan);
   color: var(--color-cyan);
   border-color: var(--color-cyan);
 }
 #stage #ammo-pips .pip.grenade-pip.empty,
-#ammo-pips .pip.grenade-pip.empty,
-#stage #hud-grenade-pips .pip.grenade-pip.empty,
-#hud-grenade-pips .pip.grenade-pip.empty {
+#ammo-pips .pip.grenade-pip.empty {
   background-color: transparent;
   color: var(--color-cyan);
   border-color: var(--color-cyan);
@@ -109,13 +103,6 @@
 #hud {
   right: auto;
   max-width: 48vw;
-}
-/* HU-06 status grenade pips: the same cyan sockets as the module. */
-#stage #hud-grenade-pips,
-#hud-grenade-pips {
-  display: inline-flex;
-  gap: var(--spacing-4);
-  align-items: center;
 }
 /* HU-05 magazine pips (issue #349): five square sockets beside the
   grenade pips; filled reads cyan, low ammo reads warm with a blink. */
@@ -262,17 +249,14 @@
 #hud {
   max-width: 32vw;
 }
-/* HUD status cluster grid (issue #385): a single padded grid inside
-  the 9-slice frame so the scaled-up children from #380 can no longer
-  cross the frame. Row 1 reads the HP value plus its bar, row 2 the
-  full-width fuel bar, row 3 the grenade count plus pips plus weapon
-  plus ammo — each child in its own grid cell, so no child overlaps
-  another and every child stays inside the plate's inner box (frame
-  minus padding) at both acceptance viewports. The #380 floors stay
-  untouched (15.5vh plate, 24px HP). Token variables only — no raw
-  colors, no background images, no stacking overrides (the layers.css
-  band contract stays authoritative). Every offset/padding/gap rides
-  the spacing scale. */
+/* HUD status cluster grid (issue #463): a single padded grid inside
+  the 9-slice frame — health plus bar on row 1, full-width fuel on
+  row 2. The duplicate weapon/ammo/grenade row is gone (the ammo
+  module carries those facts). fuel-hidden collapses to one row.
+  The #380 floors stay untouched (15.5vh plate, 24px HP). Token
+  variables only — no raw colors, no background images, no stacking
+  overrides (the layers.css band contract stays authoritative).
+  Every offset/padding/gap rides the spacing scale. */
 #stage #hud-status.hud-module,
 #hud-status.hud-module {
   min-width: 192px;
@@ -280,13 +264,23 @@
   min-height: max(112px, 15.5vh);
   padding: var(--spacing-8) var(--spacing-16);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-rows: auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   column-gap: var(--spacing-8);
   row-gap: var(--spacing-4);
   align-items: center;
   align-content: start;
   overflow: hidden;
+}
+/* Fuel-on-demand (issue #463): hidden fuel collapses the plate to a
+  single HP row; the fuel bar hides with it. */
+#stage #hud-status.fuel-hidden,
+#hud-status.fuel-hidden {
+  grid-template-rows: auto;
+}
+#stage #hud-status.fuel-hidden > .hud-bar:not(.hp-bar),
+#hud-status.fuel-hidden > .hud-bar:not(.hp-bar) {
+  display: none;
 }
 #stage #hud-status > div:first-child,
 #hud-status > div:first-child {
@@ -300,11 +294,11 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-/* Row-1 HP bar: spans the three trailing columns at full cell width
-  so the value plus bar share the first row without wrapping. */
+/* Row-1 HP bar: fills the trailing column so the value plus bar
+  share the first row without wrapping. */
 #stage #hud-status > .hp-bar,
 #hud-status > .hp-bar {
-  grid-column: 2 / -1;
+  grid-column: 2;
   grid-row: 1;
   align-self: center;
   justify-self: stretch;
@@ -326,50 +320,6 @@
   max-width: 100%;
   box-sizing: border-box;
 }
-/* Row-3 cluster: grenade count plus pips plus weapon plus ammo share
-  one row in four traced columns, each clipped to its cell. */
-#stage #hud-grenades,
-#hud-grenades {
-  grid-column: 1;
-  grid-row: 3;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  justify-self: start;
-  align-self: center;
-}
-#stage #hud-grenade-pips,
-#hud-grenade-pips {
-  grid-column: 2;
-  grid-row: 3;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  justify-self: start;
-  align-self: center;
-}
-#stage #hud-weapon,
-#hud-weapon {
-  grid-column: 3;
-  grid-row: 3;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  justify-self: start;
-  align-self: center;
-}
-#stage #hud-ammo,
-#hud-ammo {
-  grid-column: 4;
-  grid-row: 3;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  justify-self: end;
-  align-self: center;
-}
 #stage #hud-health,
 #hud-health {
   font-size: max(24px, 3.4vh);
@@ -380,28 +330,6 @@
 .hud-bar {
   width: max(120px, 16vh);
   height: max(12px, 1.7vh);
-}
-#stage #hud-grenades,
-#hud-grenades {
-  font-size: max(14px, 2vh);
-  line-height: 1.2;
-}
-#stage #hud-grenade-pips .pip,
-#hud-grenade-pips .pip {
-  display: inline-block;
-  width: max(20px, 2.8vh);
-  height: max(20px, 2.8vh);
-  border-width: 2px;
-  border-style: solid;
-  border-radius: 50%;
-}
-#stage #hud-weapon,
-#hud-weapon,
-#stage #hud-ammo,
-#hud-ammo {
-  font-size: var(--font-label);
-  line-height: 1.4;
-  white-space: nowrap;
 }
 #stage #ammo-module.hud-module,
 #ammo-module.hud-module {
@@ -513,15 +441,5 @@
   #stage #hud-timer .hud-bitmap-gfx,
   #hud-timer .hud-bitmap-gfx {
     gap: 6px !important;
-  }
-  #stage #hud-grenades .hud-px,
-  #hud-grenades .hud-px {
-    width: 4px !important;
-    height: 4px !important;
-  }
-  #stage #hud-grenades .hud-glyph,
-  #hud-grenades .hud-glyph {
-    grid-template-columns: repeat(3, 4px) !important;
-    grid-auto-rows: 4px !important;
   }
 }

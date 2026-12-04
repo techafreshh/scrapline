@@ -1,7 +1,8 @@
 // Kill-feed overlay entries (issue #153). Pure model (weapon icon
 // lookup, entry text/colors) plus a thin timed DOM binder: colored
 // killer/victim spans with a weapon icon between them, entries fade at
-// 6s and are removed ~0.5s later, capped at 5. DOM-free helpers stay
+// 3.5s and are removed ~0.5s later, capped at 5, showing only local or
+// last-kill rows with a 4s idle hide (issue #463). DOM-free helpers stay
 // unit-testable under node; the binder degrades to no-ops on fake docs
 // without builders and never throws.
 
@@ -9,7 +10,11 @@ import { teamCss } from "../view/character";
 import { weaponSpriteKey } from "../render/weapons";
 
 /** Feed hold in ms: entries stay fully visible this long, then fade. */
-export const KILLFEED_HOLD_MS = 6000;
+export const KILLFEED_HOLD_MS = 3500;
+/** Feed idle hide in ms (issue #463): the container hides after this
+  long with no new kills; the last row is already gone (hold + fade).
+  Re-armed on every push with the hpFlashSeq generation guard. */
+export const KILLFEED_IDLE_HIDE_MS = 4000;
 /** Feed fade in ms: fade-to-transparent window before DOM removal. */
 export const KILLFEED_FADE_MS = 500;
 /** Max visible feed entries (matches the legacy 5-entry cap). */
@@ -111,6 +116,8 @@ export interface FeedModel {
   victimColor: string | null;
   /** True when the local player (array index 0) scored the kill. */
   own: boolean;
+  /** True when the local player is involved either side (issue #463). */
+  local: boolean;
   /** True for unattributed deaths (renders today's `X died` text). */
   suicide: boolean;
 }
@@ -127,6 +134,11 @@ export function buildFeedEntry(
   killerIndex: number | null,
   victimIndex: number | null,
 ): FeedModel {
+  const local =
+    killerIndex === 0 ||
+    (typeof victimIndex === "number" &&
+      Number.isFinite(victimIndex) &&
+      victimIndex === 0);
   if (killer === null || killer === "") {
     return {
       killer: null,
@@ -136,6 +148,7 @@ export function buildFeedEntry(
       killerColor: null,
       victimColor: null,
       own: false,
+      local,
       suicide: true,
     };
   }
@@ -153,9 +166,13 @@ export function buildFeedEntry(
         ? teamCss(victimIndex)
         : null,
     own: killerIndex === 0,
+    local,
     suicide: false,
   };
 }
+
+/** Latest feed idle-hide generation: stale timers never hide a re-armed feed. */
+let feedHideSeq = 0;
 
 /** Element handles owned by the feed; nulls make pushes no-op. */
 export interface FeedHandles {
@@ -375,6 +392,75 @@ function setOpacity(el: unknown, value: string): void {
   }
 }
 
+/** Assign display on an unknown handle when it carries a style bag. */
+function setFeedDisplay(feed: unknown, display: string): void {
+  try {
+    const style = (feed as { style?: unknown }).style;
+    if (typeof style === "object" && style !== null) {
+      (style as Record<string, unknown>)["display"] = display;
+    }
+  } catch {
+    // Style-less fakes: removal still hides the rows.
+  }
+}
+
+/**
+ * Drop prior non-local rows when a new non-local entry arrives
+ * (issue #463): the feed keeps every local row (still capped) plus
+ * only the last remote kill. Local entries never cull. Never throws.
+ */
+function dropPriorNonLocal(feed: unknown): void {
+  try {
+    const box = feed as {
+      children?: { length?: unknown; [index: number]: unknown } | null;
+      removeChild?: unknown;
+    };
+    const list = box.children;
+    const length = typeof list?.length === "number" ? list.length : 0;
+    const remove =
+      typeof box.removeChild === "function"
+        ? (box.removeChild as (kid: unknown) => void).bind(box)
+        : null;
+    if (remove === null) {
+      return;
+    }
+    const stale: unknown[] = [];
+    for (let i = 0; i < length; i += 1) {
+      const kid = (list as { [index: number]: unknown })[i];
+      if (kid === undefined) {
+        continue;
+      }
+      let flag: string | null = null;
+      try {
+        const getter = (kid as { getAttribute?: unknown }).getAttribute;
+        if (typeof getter === "function") {
+          const got = (getter as (n: string) => unknown).call(
+            kid,
+            "data-local",
+          );
+          if (typeof got === "string") {
+            flag = got;
+          }
+        }
+      } catch {
+        flag = null;
+      }
+      if (flag !== "true") {
+        stale.push(kid);
+      }
+    }
+    for (const kid of stale) {
+      try {
+        remove(kid);
+      } catch {
+        break;
+      }
+    }
+  } catch {
+    // Builder-less fakes: nothing to cull.
+  }
+}
+
 /** Schedule a callback on the feed's owner-document timers (never throws). */
 function later(feed: unknown, ms: number, fn: () => void): void {
   try {
@@ -434,6 +520,10 @@ function enforceCap(feed: unknown): void {
  * otherwise colored killer/victim spans with the weapon icon between
  * them. The entry pops with `flash`, holds KILLFEED_HOLD_MS, fades over
  * KILLFEED_FADE_MS, then leaves the DOM; the feed caps at 5 entries.
+ * Restrained (issue #463): only local rows plus the last remote kill
+ * stay visible — a new remote entry drops prior remote rows — and the
+ * container re-shows on every push, hiding after KILLFEED_IDLE_HIDE_MS
+ * of no activity (generation-guarded, the hpFlashSeq idiom).
  * Missing feeds are no-ops; hostile shims never throw (structured
  * builds fall back to the flat text line).
  */
@@ -474,6 +564,15 @@ export function pushFeed(
   if (entry.own === true) {
     addClass(node, "own");
   }
+  // Restraint marker (issue #463): local rows plus the last remote
+  // kill stay visible; a new remote entry drops prior remote rows.
+  writeAttr(node, "data-local", entry.local === true ? "true" : "false");
+  if (entry.local !== true) {
+    dropPriorNonLocal(feed);
+  }
+  // Every push re-shows the container (the idle hide below may have
+  // parked it at display:none). Change-tolerant: style-less fakes skip.
+  setFeedDisplay(feed, "");
   const structured = !entry.suicide && entry.icon !== null;
   if (!structured) {
     writeText(
@@ -543,5 +642,16 @@ export function pushFeed(
     } catch {
       // Already capped away: nothing left to remove.
     }
+  });
+  // Idle hide (issue #463): after KILLFEED_IDLE_HIDE_MS of no new
+  // kills the container parks at display:none. Generation-guarded like
+  // hpFlashSeq so a stale timer never hides a re-armed feed.
+  feedHideSeq += 1;
+  const seen = feedHideSeq;
+  later(feed, KILLFEED_IDLE_HIDE_MS, () => {
+    if (seen !== feedHideSeq) {
+      return;
+    }
+    setFeedDisplay(feed, "none");
   });
 }

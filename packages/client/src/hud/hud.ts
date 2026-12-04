@@ -6,14 +6,7 @@
 
 import { HEALTH_MAX, JETPACK_FUEL_MAX, TICK_HZ } from "../../../core/src/constants";
 import { standingsFor } from "../../../core/src/match";
-import {
-  formatAmmoCounts,
-  grenadePipStates,
-  normalizeWeaponId,
-  pipClass,
-  syncPipClasses,
-  updateAmmo,
-} from "../ui/ammo";
+import { normalizeWeaponId, updateAmmo } from "../ui/ammo";
 import { buildFeedEntry, pushFeed } from "../ui/feed";
 import { applyHudChrome } from "../ui/chrome";
 import { teamCss } from "../view/character";
@@ -346,6 +339,8 @@ export interface HudSnapshot {
   timeLimitTicks: number;
   localAlive: boolean;
   respawnTicks: number;
+  /** True while the jetpack thrusts (issue #463): fuel shows on demand. */
+  thrusting?: boolean;
 }
 
 /** HP bar discrete state (HU-03): three bands driven by the live value. */
@@ -379,6 +374,22 @@ export function fuelLowFor(fuel: unknown): boolean {
     return false;
   }
   return value < JETPACK_FUEL_MAX / 4;
+}
+
+/**
+ * True while the fuel bar stays visible (issue #463): while thrusting
+ * or below half a tank. Exactly half reads hidden unless thrusting;
+ * non-finite readings read hidden unless thrusting. Pure.
+ */
+export function fuelVisibleFor(fuel: unknown, thrusting: unknown): boolean {
+  if (thrusting === true) {
+    return true;
+  }
+  const value = Number(fuel);
+  if (!Number.isFinite(value)) {
+    return false;
+  }
+  return value < JETPACK_FUEL_MAX / 2;
 }
 
 /**
@@ -515,29 +526,21 @@ export function updateHud(
     // HU-04 low-fuel flag: the cyan bar blinks once under a quarter tank.
     setFlagClass(handles.fuel, "fuel-low", fuelLowFor(snapshot.fuel));
   }
-  if (handles.grenades !== null) {
-    setBitmapText(handles.grenades, String(snapshot.grenades));
-  }
-  const grenadePipsEl = handles.grenadePips ?? null;
-  if (grenadePipsEl !== null && grenadePipsEl !== undefined) {
-    // HU-06 status pips: the same three grenade states the ammo module
-    // mirrors, reconciled through the shared pip row helper.
-    syncPipClasses(
-      grenadePipsEl,
-      grenadePipStates(snapshot.grenades).map((filled) => pipClass(filled)),
+  // Fuel-on-demand (issue #463): the status plate collapses to the HP
+  // row while fuel reads hidden (full tank, not thrusting). The
+  // duplicate cluster weapon/ammo/grenade copies are gone — the module
+  // below carries those facts — so no writes touch those handles here.
+  if (handles.status !== null && handles.status !== undefined) {
+    setFlagClass(
+      handles.status,
+      "fuel-hidden",
+      !fuelVisibleFor(snapshot.fuel, snapshot.thrusting),
     );
   }
-  if (handles.weapon !== null) {
-    handles.weapon.textContent = snapshot.weaponName;
-  }
-  if (handles.ammo !== null) {
-    handles.ammo.textContent = formatAmmoCounts(snapshot.magAmmo, snapshot.weaponName);
-  }
   // Bottom-right weapon module (issue #152): plain vector text plus
-  // icon, grenade pips, and the five magazine pips (HU-05). The
-  // #hud-ammo line above now mirrors the module counts (mag/reserve,
-  // e.g. `7/36`) while the weapon name lives in `#ammo-name`, so the
-  // status cluster no longer prints the name twice (issue #376).
+  // icon, grenade pips, and the five magazine pips (HU-05). The module
+  // is the single ammo readout (issue #463): the weapon name lives in
+  // `#ammo-name`, the counts in `#ammo-counts`, grenades as pips.
   updateAmmo(
     {
       module: handles.ammoModule ?? null,

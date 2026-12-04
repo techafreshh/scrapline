@@ -423,7 +423,7 @@ describe("updateHud HU-01 states", () => {
     expect(fuel.style.width).toBe("10%");
   });
 
-  it("reconciles three status grenade pips", () => {
+  it("leaves the removed status grenade pips alone (module owns grenades)", () => {
     const children: { attrs: Map<string, string> }[] = [];
     const grenadePips = {
       children,
@@ -456,10 +456,9 @@ describe("updateHud HU-01 states", () => {
     };
     const handles = fullHandles({ grenadePips: grenadePips as unknown as HTMLElement });
     updateHud(handles, baseSnapshot({ grenades: 2 }));
-    expect(children.length).toBe(3);
-    expect(children.filter((kid) => (kid.attrs.get("class") ?? "").includes("filled")).length).toBe(
-      2,
-    );
+    // Restraint (issue #463): the cluster copy is gone, so the binder
+    // never reconciles status pips.
+    expect(children.length).toBe(0);
   });
 
   it("writes the countdown into the respawn card when mounted", () => {

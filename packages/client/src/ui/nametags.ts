@@ -16,6 +16,10 @@ import { playerName } from "../hud/hud";
 
 /** Pixels above the player top where the tag anchor sits. */
 export const NAMETAG_LIFT_PX = 6;
+/** World-px range around the local-player focus inside which enemy
+  tags stay visible (issue #463). Beyond it only the always-on self
+  marker shows; the sprite still renders, only the DOM word culls. */
+export const NAMETAG_ENEMY_RANGE_PX = 400;
 
 /** HUD cluster ids whose corner bands tags must avoid (issue #385). */
 const HUD_GUARD_IDS: readonly string[] = [
@@ -311,6 +315,11 @@ export interface NametagsFrame {
   localName?: string | null;
   /** Avatar-palette override tinting only the id-0 tag. */
   localPalette?: string | null;
+  /** Local-player world center (issue #463 range anchor). Optional
+    so existing callers typecheck; when missing or non-finite the
+    reconciler falls back to the camera center. */
+  focusX?: number | null;
+  focusY?: number | null;
   /**
    * Server roster override (issue #217): when present, the roster name
    * wins over the offline bot-name pool so remotes render their server
@@ -494,6 +503,28 @@ export function selfTagTextFor(
     return hit;
   }
   return playerName(0, localName);
+}
+
+/**
+ * Euclidean world-px distance between two points. Non-finite inputs
+ * read Infinity so they sort last and cull at the range edge. Pure.
+ * The padDistancePx idiom, mirrored for tags (issue #463).
+ */
+export function tagDistancePx(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  if (
+    !Number.isFinite(ax) ||
+    !Number.isFinite(ay) ||
+    !Number.isFinite(bx) ||
+    !Number.isFinite(by)
+  ) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return Math.hypot(ax - bx, ay - by);
 }
 
 /**
@@ -720,6 +751,25 @@ export function updateNametags(
   // paints above terrain instead of hiding.
   const hudGuard = buildHudGuard(container, frame.canvasW, frame.canvasH);
   const selfId = selfIdFor(frame);
+  // Enemy range anchor (issue #463): the local-player center when the
+  // frame carries it, else the camera center (the padlabels idiom).
+  const focusX =
+    typeof frame.focusX === "number" && Number.isFinite(frame.focusX)
+      ? frame.focusX
+      : null;
+  const focusY =
+    typeof frame.focusY === "number" && Number.isFinite(frame.focusY)
+      ? frame.focusY
+      : null;
+  const anchorX =
+    focusX !== null && focusY !== null ? focusX : (cam as { x?: unknown }).x;
+  const anchorY =
+    focusX !== null && focusY !== null ? focusY : (cam as { y?: unknown }).y;
+  const anchorValid =
+    typeof anchorX === "number" &&
+    Number.isFinite(anchorX) &&
+    typeof anchorY === "number" &&
+    Number.isFinite(anchorY);
   for (let index = 0; index < frame.players.length; index += 1) {
     const player = frame.players[index] as NametagPlayer | undefined;
     if (player === undefined || player.alive !== true) {
@@ -770,6 +820,28 @@ export function updateNametags(
         point.y > frame.canvasH + 50
       ) {
         continue;
+      }
+      // Enemy range cull (issue #463): non-self tags past 400 world px
+      // from the focus drop (with their stale node via the seen-set).
+      // Self skips the cull; dead/offscreen/HUD-guard behavior unchanged.
+      if (anchorValid === true) {
+        const bodyH = player.crouching
+          ? PLAYER_CROUCH_HEIGHT
+          : PLAYER_HEIGHT;
+        const dist = tagDistancePx(
+          player.x + PLAYER_WIDTH / 2,
+          player.y + bodyH / 2,
+          anchorX as number,
+          anchorY as number,
+        );
+        if (!(dist <= NAMETAG_ENEMY_RANGE_PX)) {
+          try {
+            seen.delete(key);
+          } catch {
+            // Set-less shims: the removal pass below still hides it.
+          }
+          continue;
+        }
       }
       // HUD corner-band cull (issue #385): drop the anchor (and any
       // stale node via the seen-set below) instead of painting over

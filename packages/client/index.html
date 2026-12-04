@@ -597,19 +597,32 @@
         pointer-events: none;
         overflow: hidden;
       }
+      /* Restrained name tags (issue #463): a text label with team
+        colour, ~60% of the former plate width — no plate background. */
       .nametag {
         position: absolute;
         transform: translate(-50%, -100%);
-        font-size: 11px;
+        font-size: 9px;
         font-weight: bold;
-        letter-spacing: 0.5px;
-        padding: 1px 6px;
-        border-radius: var(--radius-8);
-        border: 1px solid rgba(226, 232, 240, 0.35);
-        background: var(--color-tag);
+        letter-spacing: 0.4px;
+        padding: 0 3px;
+        max-width: 120px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
         color: var(--color-text);
         text-shadow: var(--shadow-text);
         white-space: nowrap;
+      }
+      /* Fuel-on-demand (issue #463): the status plate collapses to a
+        single HP row while fuel is hidden; the fuel bar hides with it. */
+      #hud-status.fuel-hidden {
+        grid-template-rows: auto;
+      }
+      #hud-status.fuel-hidden .hud-bar:not(.hp-bar) {
+        display: none;
       }
       .nametag.own {
         border-color: var(--color-text);
@@ -1278,10 +1291,6 @@
           <div>HP <span id="hud-health">100</span></div>
           <div class="hud-bar hp-bar"><div id="hud-hp" class="hp-fill hp-high"></div></div>
           <div class="hud-bar"><div id="hud-fuel"></div></div>
-          <div id="hud-grenades"></div>
-          <span id="hud-grenade-pips"></span>
-          <div id="hud-weapon"></div>
-          <div id="hud-ammo"></div>
         </div>
       </div>
       <div id="hud-center" class="hud-module">

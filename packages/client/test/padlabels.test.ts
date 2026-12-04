@@ -174,10 +174,10 @@ describe("padlabel model", () => {
 });
 
 describe("updatePadlabels shown", () => {
-  it("shows one label per active pickup near the projected pad", () => {
+  it("shows the single nearest label near the projected pad", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(handles, frameFor(threePads()));
-    expect(container.children).toHaveLength(3);
+    expect(container.children).toHaveLength(1);
     const hornet = container.children.find(
       (kid) => kid.getAttribute("data-pickup") === "0",
     ) as FakeEl;
@@ -193,14 +193,12 @@ describe("updatePadlabels shown", () => {
     expect(top).toBe(180 - PADLABEL_LIFT_PX);
     expect(Math.abs(left - 320)).toBeLessThanOrEqual(40);
     expect(Math.abs(top - 180)).toBeLessThanOrEqual(40);
-    const health = container.children.find(
-      (kid) => kid.getAttribute("data-pickup") === "1",
-    ) as FakeEl;
-    expect(health.textContent).toBe("HP");
-    const grenades = container.children.find(
-      (kid) => kid.getAttribute("data-pickup") === "2",
-    ) as FakeEl;
-    expect(grenades.textContent).toBe("GREN");
+    // Restraint (issue #463): only the nearest pad labels.
+    expect(
+      container.children.find(
+        (kid) => kid.getAttribute("data-pickup") === "1",
+      ),
+    ).toBeUndefined();
     expect(container.style["display"]).toBe("");
   });
 
@@ -241,7 +239,8 @@ describe("updatePadlabels hidden", () => {
     const pickups = threePads();
     pickups[0].active = false;
     updatePadlabels(handles, frameFor(pickups));
-    expect(container.children).toHaveLength(2);
+    // Restraint (issue #463): single nearest of the two live pads.
+    expect(container.children).toHaveLength(1);
     expect(
       container.children.find(
         (kid) => kid.getAttribute("data-pickup") === "0",
@@ -294,7 +293,7 @@ describe("updatePadlabels hidden", () => {
   it("hides every label with no camera", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(handles, frameFor(threePads()));
-    expect(container.children).toHaveLength(3);
+    expect(container.children).toHaveLength(1);
     updatePadlabels(handles, {
       pickups: threePads(),
       camera: null,
@@ -324,7 +323,7 @@ describe("updatePadlabels hidden", () => {
 describe("updatePadlabels proximity gating (issue #393)", () => {
   it("exposes the radius/cap/fade contract constants", () => {
     expect(PADLABEL_RADIUS_PX).toBe(260);
-    expect(PADLABEL_MAX_VISIBLE).toBe(3);
+    expect(PADLABEL_MAX_VISIBLE).toBe(1);
     expect(PADLABEL_FADE_START_PX).toBe(100);
     expect(PADLABEL_FADE_FLOOR).toBe(0.25);
   });
@@ -348,7 +347,7 @@ describe("updatePadlabels proximity gating (issue #393)", () => {
     expect(container.children[0].getAttribute("data-pickup")).toBe("0");
   });
 
-  it("caps visible labels at the 3 nearest pads", () => {
+  it("caps visible labels at the single nearest pad", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(
       handles,
@@ -364,39 +363,24 @@ describe("updatePadlabels proximity gating (issue #393)", () => {
         0,
       ),
     );
-    expect(container.children).toHaveLength(3);
-    const ids = container.children
-      .map((kid) => kid.getAttribute("data-pickup"))
-      .sort();
-    expect(ids).toEqual(["0", "1", "2"]);
+    expect(container.children).toHaveLength(1);
+    expect(container.children[0].getAttribute("data-pickup")).toBe("0");
+    expect(container.children[0].getAttribute("data-dist")).toBe("0");
   });
 
   it("fades opacity with distance and mirrors rounded data-dist", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(
       handles,
-      focusedFrame(
-        [
-          { id: 0, kind: "health", x: 0, y: 0, active: true },
-          { id: 1, kind: "health", x: 200, y: 0, active: true },
-        ],
-        0,
-        0,
-      ),
+      focusedFrame([{ id: 0, kind: "health", x: 0, y: 0, active: true }], 0, 0),
     );
-    expect(container.children).toHaveLength(2);
-    const near = container.children.find(
-      (kid) => kid.getAttribute("data-pickup") === "0",
-    ) as FakeEl;
-    const far = container.children.find(
-      (kid) => kid.getAttribute("data-pickup") === "1",
-    ) as FakeEl;
+    expect(container.children).toHaveLength(1);
+    const near = container.children[0] as FakeEl;
     expect(Number.parseFloat(near.style["opacity"] ?? "NaN")).toBe(1);
     expect(near.getAttribute("data-dist")).toBe("0");
-    const farOpacity = Number.parseFloat(far.style["opacity"] ?? "NaN");
-    expect(farOpacity).toBeGreaterThan(0.25);
-    expect(farOpacity).toBeLessThan(1);
-    expect(far.getAttribute("data-dist")).toBe("200");
+    // The fade curve itself still grades to the floor at the edge.
+    expect(padLabelOpacity(200)).toBeGreaterThan(0.25);
+    expect(padLabelOpacity(200)).toBeLessThan(1);
   });
 
   it("grades the opacity helper from full to the floor", () => {
@@ -437,7 +421,7 @@ describe("updatePadlabels proximity gating (issue #393)", () => {
     expect(isHeldWeaponPad("weapon", "smg", "hornet")).toBe(true);
   });
 
-  it("hides a held-weapon pad while HP/GREN pads stay visible", () => {
+  it("hides a held-weapon pad while the nearest HP pad stays visible", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(
       handles,
@@ -452,28 +436,22 @@ describe("updatePadlabels proximity gating (issue #393)", () => {
         "smg",
       ),
     );
-    expect(container.children).toHaveLength(2);
+    // Restraint (issue #463): single nearest of the two survivors.
+    expect(container.children).toHaveLength(1);
     expect(
       container.children.find(
         (kid) => kid.getAttribute("data-pickup") === "0",
       ),
     ).toBeUndefined();
-    expect(
-      container.children.find(
-        (kid) => kid.getAttribute("data-pickup") === "1",
-      )?.textContent,
-    ).toBe("HP");
-    expect(
-      container.children.find(
-        (kid) => kid.getAttribute("data-pickup") === "2",
-      )?.textContent,
-    ).toBe("GREN");
+    expect(container.children[0].getAttribute("data-pickup")).toBe("1");
+    expect(container.children[0].textContent).toBe("HP");
   });
 
   it("falls back to the camera center without a focus", () => {
     const { handles, container } = makeHarness();
     updatePadlabels(handles, frameFor(threePads()));
-    expect(container.children).toHaveLength(3);
+    expect(container.children).toHaveLength(1);
+    expect(container.children[0].getAttribute("data-pickup")).toBe("0");
   });
 
   it("removes a collected pad label in the same frame with focus", () => {
@@ -483,7 +461,8 @@ describe("updatePadlabels proximity gating (issue #393)", () => {
       { id: 1, kind: "health", x: 50, y: 0, active: true },
     ];
     updatePadlabels(handles, focusedFrame(pickups, 0, 0));
-    expect(container.children).toHaveLength(2);
+    expect(container.children).toHaveLength(1);
+    expect(container.children[0].getAttribute("data-pickup")).toBe("0");
     pickups[0].active = false;
     updatePadlabels(handles, focusedFrame(pickups, 0, 0));
     expect(container.children).toHaveLength(1);
@@ -617,7 +596,7 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
     return { dom, probe };
   }
 
-  it("caps 5 in-radius pads at the 3 nearest ids on both surfaces", () => {
+  it("caps 5 in-radius pads at the single nearest id on both surfaces", () => {
     const frame = focusedFrame(
       [
         { id: 0, kind: "health", x: 0, y: 0, active: true },
@@ -630,7 +609,8 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
       0,
     );
     const { dom, probe } = parityTexts(frame);
-    expect(dom).toHaveLength(3);
+    expect(dom).toHaveLength(1);
+    expect(dom).toEqual(["HP"]);
     expect(probe).toEqual(dom);
     const ids = selectVisiblePadlabels(frame.pickups, {
       camera: frame.camera,
@@ -639,7 +619,7 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
       focusX: 0,
       focusY: 0,
     }).map((selection) => selection.pickup.id);
-    expect(ids).toEqual([0, 1, 2]);
+    expect(ids).toEqual([0]);
   });
 
   it("orders nearest-first with identical text sets on both surfaces", () => {
@@ -654,7 +634,7 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
       0,
     );
     const { dom, probe } = parityTexts(frame);
-    expect(dom).toEqual(["HP", "Rocket", "GREN"]);
+    expect(dom).toEqual(["HP"]);
     expect(probe).toEqual(dom);
   });
 
@@ -685,7 +665,7 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
       "smg",
     );
     const { dom, probe } = parityTexts(frame);
-    expect(dom).toEqual(["HP", "GREN"]);
+    expect(dom).toEqual(["HP"]);
     expect(probe).toEqual(dom);
   });
 
@@ -737,7 +717,7 @@ describe("selectVisiblePadlabels probe parity (issue #401)", () => {
 });
 
 describe("updatePadlabels clutter pass (issue #419)", () => {
-  it("keeps at most 3 pickup icons on screen with 5 in-radius pads", () => {
+  it("keeps at most 1 pickup icon on screen with 5 in-radius pads", () => {
     const { handles, container, doc } = makeHarness();
     const pads: PadlabelPickup[] = [
       { id: 0, kind: "health", x: 0, y: 0, active: true },
@@ -747,7 +727,7 @@ describe("updatePadlabels clutter pass (issue #419)", () => {
       { id: 4, kind: "weapon", weapon: "rifle", x: 200, y: 0, active: true },
     ];
     updatePadlabels(handles, focusedFrame(pads, 0, 0));
-    expect(container.children).toHaveLength(3);
+    expect(container.children).toHaveLength(1);
     // Fake label nodes carry no ownerDocument, so the first pass paints
     // text only; wiring the document in lets the second pass sync icons
     // exactly like the live DOM binder.
@@ -758,7 +738,7 @@ describe("updatePadlabels clutter pass (issue #419)", () => {
       });
     }
     updatePadlabels(handles, focusedFrame(pads, 0, 0));
-    expect(container.children).toHaveLength(3);
+    expect(container.children).toHaveLength(1);
     let icons = 0;
     for (const label of container.children) {
       const labelIcons = label.children.filter(
@@ -771,7 +751,7 @@ describe("updatePadlabels clutter pass (issue #419)", () => {
       expect(labelIcons.length).toBeLessThanOrEqual(1);
       icons += labelIcons.length;
     }
-    expect(icons).toBe(3);
+    expect(icons).toBe(1);
   });
 
   it("hides over the cluster on stamped logical-size overlays", () => {

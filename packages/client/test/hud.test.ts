@@ -8,6 +8,7 @@ import {
   endStandingsRows,
   flashHpDamage,
   formatTimer,
+  fuelVisibleFor,
   HP_DAMAGE_FLASH_MS,
   killsFromDiff,
   onlineScoreRows,
@@ -132,14 +133,18 @@ describe("killsFromDiff", () => {
 });
 
 describe("updateHud ammo", () => {
-  it("renders counts only (mag/reserve) from a reserve-free snapshot", () => {
-    const ammo = { textContent: "" };
+  it("leaves the removed cluster copies untouched while the module carries counts", () => {
+    const ammo = { textContent: "CLUSTER" };
+    const weapon = { textContent: "CLUSTER" };
+    const grenades = { textContent: "CLUSTER" };
+    const counts = { textContent: "" };
+    const name = { textContent: "" };
     const handles = {
       hud: null,
       health: null,
       fuel: null,
-      grenades: null,
-      weapon: null,
+      grenades,
+      weapon,
       ammo,
       score: null,
       timer: null,
@@ -147,6 +152,11 @@ describe("updateHud ammo", () => {
       respawn: null,
       endScreen: null,
       endStandings: null,
+      ammoModule: {},
+      ammoIcon: null,
+      ammoName: name,
+      ammoCounts: counts,
+      ammoPips: null,
     } as unknown as HudHandles;
     const snapshot = {
       hp: 100,
@@ -164,9 +174,141 @@ describe("updateHud ammo", () => {
     } as HudSnapshot;
     expect("reserveAmmo" in snapshot).toBe(false);
     updateHud(handles, snapshot);
-    expect(ammo.textContent).toBe("7/36");
-    expect(ammo.textContent).not.toContain("Pistol");
-    expect(ammo.textContent).toMatch(/^\d+\/\d+$/);
+    // Restraint (issue #463): the cluster duplicates are gone.
+    expect(ammo.textContent).toBe("CLUSTER");
+    expect(weapon.textContent).toBe("CLUSTER");
+    expect(grenades.textContent).toBe("CLUSTER");
+    // Reachable in the module: weapon name plus mag/reserve counts.
+    expect(counts.textContent).toBe("7/36");
+    expect(name.textContent).toBe("Pistol");
+  });
+});
+
+describe("fuelVisibleFor (issue #463)", () => {
+  it("shows while thrusting at any fuel level", () => {
+    expect(fuelVisibleFor(100, true)).toBe(true);
+    expect(fuelVisibleFor(50, true)).toBe(true);
+    expect(fuelVisibleFor(0, true)).toBe(true);
+  });
+
+  it("shows below half, hides at and above half when not thrusting", () => {
+    expect(fuelVisibleFor(0, false)).toBe(true);
+    expect(fuelVisibleFor(49, false)).toBe(true);
+    expect(fuelVisibleFor(50, false)).toBe(false);
+    expect(fuelVisibleFor(51, false)).toBe(false);
+    expect(fuelVisibleFor(100, false)).toBe(false);
+  });
+
+  it("reads hidden for non-finite fuel unless thrusting", () => {
+    expect(fuelVisibleFor(Number.NaN, false)).toBe(false);
+    expect(fuelVisibleFor(undefined, false)).toBe(false);
+    expect(fuelVisibleFor(Number.NaN, true)).toBe(true);
+  });
+});
+
+describe("updateHud fuel-hidden", () => {
+  function fuelHandles(): {
+    handles: HudHandles;
+    status: {
+      attrs: Map<string, string>;
+      classList: { add(c: string): void; remove(c: string): void };
+    };
+  } {
+    const attrs = new Map<string, string>();
+    const present = new Set<string>();
+    const status = {
+      attrs,
+      classList: {
+        add: (c: string): void => {
+          present.add(c);
+          attrs.set(`class:${c}`, "1");
+        },
+        remove: (c: string): void => {
+          present.delete(c);
+          attrs.delete(`class:${c}`);
+        },
+      },
+      setAttribute: (k: string, v: string): void => {
+        attrs.set(k, v);
+      },
+      getAttribute: (k: string): string | null => attrs.get(k) ?? null,
+    };
+    const handles = {
+      hud: null,
+      status,
+      health: null,
+      hpFill: null,
+      fuel: null,
+      grenades: null,
+      weapon: null,
+      ammo: null,
+      score: null,
+      timer: null,
+      killfeed: null,
+      respawn: null,
+      endScreen: null,
+      endStandings: null,
+    } as unknown as HudHandles;
+    return { handles, status };
+  }
+
+  function snap(fuel: number, thrusting?: boolean): HudSnapshot {
+    return {
+      hp: 100,
+      fuel,
+      magAmmo: 7,
+      weaponName: "rifle",
+      grenades: 3,
+      killedBy: null,
+      scores: [0],
+      ids: [0],
+      tick: 0,
+      timeLimitTicks: 18000,
+      localAlive: true,
+      respawnTicks: 0,
+      thrusting,
+    } as HudSnapshot;
+  }
+
+  it("flags fuel-hidden on a full tank at rest, clears it while thrusting", () => {
+    const { handles, status } = fuelHandles();
+    updateHud(handles, snap(100, false));
+    expect(status.attrs.get("data-fuel-hidden")).toBe("true");
+    updateHud(handles, snap(100, true));
+    expect(status.attrs.get("data-fuel-hidden")).toBe("false");
+  });
+
+  it("clears fuel-hidden below half even at rest", () => {
+    const { handles, status } = fuelHandles();
+    updateHud(handles, snap(49, false));
+    expect(status.attrs.get("data-fuel-hidden")).toBe("false");
+    updateHud(handles, snap(50, false));
+    expect(status.attrs.get("data-fuel-hidden")).toBe("true");
+  });
+
+  it("never throws when the status handle is missing", () => {
+    const handles = {
+      hud: null,
+      status: null,
+      health: null,
+      hpFill: null,
+      fuel: null,
+      grenades: null,
+      weapon: null,
+      ammo: null,
+      score: null,
+      timer: null,
+      killfeed: null,
+      respawn: null,
+      endScreen: null,
+      endStandings: null,
+      ammoModule: null,
+      ammoIcon: null,
+      ammoName: null,
+      ammoCounts: null,
+      ammoPips: null,
+    } as unknown as HudHandles;
+    expect(() => updateHud(handles, snap(100, false))).not.toThrow();
   });
 });
 
@@ -217,16 +359,16 @@ describe("updateHud resources", () => {
     } as HudSnapshot;
   }
 
-  it("mirrors the weapon id verbatim in lowercase", () => {
+  it("leaves the removed cluster weapon copy untouched (module owns the name)", () => {
     const { handles, weapon } = resourceHandles();
     updateHud(handles, baseSnapshot({ weaponName: "rocket" }));
-    expect(weapon.textContent).toBe("rocket");
+    expect(weapon.textContent).toBe("");
   });
 
-  it("mirrors the grenade count as plain text", () => {
+  it("leaves the removed cluster grenade copy untouched (module owns the pips)", () => {
     const { handles, grenades } = resourceHandles();
     updateHud(handles, baseSnapshot({ grenades: 2 }));
-    expect(grenades.textContent).toBe("2");
+    expect(grenades.textContent).toBe("");
   });
 
   it("maps fuel 0/100 to 0%/100% width", () => {
@@ -308,7 +450,7 @@ describe("pushKillfeed entry class", () => {
       endStandings: null,
     } as unknown as HudHandles;
     for (let i = 0; i < 7; i += 1) {
-      pushKillfeed(handles, `Bot ${i + 1}`, "You");
+      pushKillfeed(handles, `Bot ${i + 1}`, "You", null, 1, 0);
     }
     expect(children.length).toBe(5);
     for (const entry of created) {
@@ -490,6 +632,7 @@ describe("updateHud pixel chrome snapshot (issue #270)", () => {
     status: { attrs: Map<string, string>; style: Record<string, string> };
     health: { textContent: string | null };
     ammo: { textContent: string | null };
+    counts: { textContent: string | null };
   } {
     const hud = { attrs: new Map<string, string>(), style: {} as Record<string, string> };
     const hudEl = {
@@ -514,7 +657,9 @@ describe("updateHud pixel chrome snapshot (issue #270)", () => {
       style: statusBag.style,
     };
     const health = { textContent: "" as string | null };
-    const ammo = { textContent: "" as string | null };
+    const ammo = { textContent: "CLUSTER" as string | null };
+    const counts = { textContent: "" as string | null };
+    const name = { textContent: "" as string | null };
     const handles = {
       hud: hudEl,
       status: statusEl,
@@ -529,17 +674,17 @@ describe("updateHud pixel chrome snapshot (issue #270)", () => {
       respawn: null,
       endScreen: null,
       endStandings: null,
-      ammoModule: null,
+      ammoModule: {},
       ammoIcon: null,
-      ammoName: null,
-      ammoCounts: null,
+      ammoName: name,
+      ammoCounts: counts,
       ammoPips: null,
     } as unknown as HudHandles;
-    return { handles, hud, status: statusBag, health, ammo };
+    return { handles, hud, status: statusBag, health, ammo, counts };
   }
 
   it("mirrors 75 HP / 12 mag digits with the `ui.` HUD frame key", () => {
-    const { handles, hud, status, health, ammo } = chromeHandles();
+    const { handles, hud, status, health, ammo, counts } = chromeHandles();
     updateHud(handles, {
       hp: 75,
       fuel: 100,
@@ -555,7 +700,10 @@ describe("updateHud pixel chrome snapshot (issue #270)", () => {
       respawnTicks: 0,
     } as HudSnapshot);
     expect(health.textContent).toBe("75");
-    expect(ammo.textContent).toBe("12/90");
+    // Restraint (issue #463): the cluster copy stays untouched while
+    // the module carries the counts.
+    expect(ammo.textContent).toBe("CLUSTER");
+    expect(counts.textContent).toBe("12/90");
     // Issue #359: the wide container stays clear while the status
     // cluster carries its single plate.
     expect(hud.attrs.get("data-frame") ?? null).toBe(null);

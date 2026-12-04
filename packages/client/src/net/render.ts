@@ -117,11 +117,15 @@ export function onlineStateFor(rows: readonly InterpPlayer[], tick: number): {
   };
 }
 
-/** Fresh follow camera for an online session (default-arena clamped). */
-export function createOnlineCamera(): Camera {
+/** Fresh follow camera for an online session (default-arena clamped).
+ * Issue #459 threads the live viewport backing so the wider store fits
+ * without overscanning; omitted sizes read the 640x360 default. */
+export function createOnlineCamera(canvasW?: number, canvasH?: number): Camera {
   return createCamera(
     DEFAULT_ARENA_TILES_W * TILE_SIZE,
     DEFAULT_ARENA_TILES_H * TILE_SIZE,
+    canvasW,
+    canvasH,
   );
 }
 
@@ -133,6 +137,8 @@ export function createOnlineCamera(): Camera {
 export function followOnlineLocal(
   camera: Camera | null | undefined,
   local: InterpPlayer | null | undefined,
+  canvasW?: number,
+  canvasH?: number,
 ): void {
   if (camera === null || camera === undefined || local === undefined || local === null) {
     return;
@@ -150,6 +156,9 @@ export function followOnlineLocal(
       target.y,
       DEFAULT_ARENA_TILES_W * TILE_SIZE,
       DEFAULT_ARENA_TILES_H * TILE_SIZE,
+      1 / 60,
+      canvasW,
+      canvasH,
     );
   } catch {
     // Camera follow best-effort: the draw below still paints.
@@ -279,7 +288,7 @@ export function renderOnlineSnapshot(frame: OnlineRenderFrame): {
     (typeof frame.localId === "number"
       ? rows.find((p) => p.id === frame.localId)
       : undefined) ?? rows[0];
-  followOnlineLocal(frame.camera ?? null, local ?? null);
+  followOnlineLocal(frame.camera ?? null, local ?? null, frame.canvasW, frame.canvasH);
   try {
     frame.renderer?.draw(state, undefined, frame.camera ?? undefined);
   } catch {

@@ -10,8 +10,11 @@ import {
   BASE_H,
   BASE_W,
   clampRendererResolution,
+  computeBackingStore,
+  computeFillSize,
   computeLetterboxFit,
   overlayScaleFor,
+  viewportUniformScale,
 } from "../src/view/resize";
 
 const ASPECT = 16 / 9;
@@ -139,6 +142,96 @@ describe("overlayScaleFor", () => {
     const badBase = overlayScaleFor({ width: 1109, height: 624 }, 0, -1);
     expect(badBase.sx).toBe(1109);
     expect(badBase.sy).toBe(624);
+  });
+});
+
+describe("viewportUniformScale", () => {
+  it("returns the fit scale that keeps pixels square", () => {
+    expect(viewportUniformScale(1280, 720)).toBe(2);
+    expect(viewportUniformScale(1920, 1080)).toBe(3);
+    expect(viewportUniformScale(1262, 624)).toBeCloseTo(624 / 360, 9);
+    expect(viewportUniformScale(2560, 1080)).toBe(3);
+  });
+
+  it("clamps non-finite viewports to a finite positive scale", () => {
+    for (const scale of [
+      viewportUniformScale(0, 0),
+      viewportUniformScale(-800, -600),
+      viewportUniformScale(NaN, 600),
+    ]) {
+      expect(Number.isFinite(scale)).toBe(true);
+      expect(scale).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("computeFillSize", () => {
+  it.each([
+    [1262, 624],
+    [1280, 720],
+    [1920, 1080],
+    [2560, 1080],
+  ])("fills the %ix%i viewport with zero bars", (vw, vh) => {
+    expect(computeFillSize(vw, vh)).toEqual({ width: vw, height: vh });
+  });
+
+  it("stays finite at >= 1px for zero/negative viewports", () => {
+    for (const size of [
+      computeFillSize(0, 0),
+      computeFillSize(-800, -600),
+      computeFillSize(NaN, 600),
+    ]) {
+      expect(Number.isFinite(size.width)).toBe(true);
+      expect(Number.isFinite(size.height)).toBe(true);
+      expect(size.width).toBeGreaterThanOrEqual(1);
+      expect(size.height).toBeGreaterThanOrEqual(1);
+    }
+  });
+});
+
+describe("computeBackingStore", () => {
+  it("keeps 16:9 viewports on the 640x360 base", () => {
+    expect(computeBackingStore(1280, 720)).toEqual({ width: 640, height: 360 });
+    expect(computeBackingStore(1920, 1080)).toEqual({ width: 640, height: 360 });
+  });
+
+  it("widens the store on off-16:9 windows to keep pixels square (issue #459)", () => {
+    expect(computeBackingStore(1262, 624)).toEqual({ width: 728, height: 360 });
+    expect(computeBackingStore(2560, 1080)).toEqual({ width: 853, height: 360 });
+  });
+
+  it("tallens the store on portrait/square viewports", () => {
+    expect(computeBackingStore(500, 500)).toEqual({ width: 640, height: 640 });
+    expect(computeBackingStore(390, 844)).toEqual({ width: 640, height: 1385 });
+  });
+
+  it("keeps the stage-to-backing scale uniform (no stretched sprites)", () => {
+    for (const [vw, vh] of [
+      [1262, 624],
+      [1280, 720],
+      [1920, 1080],
+      [2560, 1080],
+    ] as const) {
+      const fill = computeFillSize(vw, vh);
+      const backing = computeBackingStore(vw, vh);
+      const { sx, sy } = overlayScaleFor(fill, backing.width, backing.height);
+      expect(Math.abs(sx - sy) / Math.max(sx, sy)).toBeLessThan(0.002);
+      expect(sx).toBeCloseTo(viewportUniformScale(vw, vh), 2);
+      expect(sy).toBeCloseTo(viewportUniformScale(vw, vh), 2);
+    }
+  });
+
+  it("stays finite at >= 1px for zero/negative viewports", () => {
+    for (const size of [
+      computeBackingStore(0, 0),
+      computeBackingStore(-800, -600),
+      computeBackingStore(NaN, 600),
+    ]) {
+      expect(Number.isFinite(size.width)).toBe(true);
+      expect(Number.isFinite(size.height)).toBe(true);
+      expect(size.width).toBeGreaterThanOrEqual(1);
+      expect(size.height).toBeGreaterThanOrEqual(1);
+    }
   });
 });
 

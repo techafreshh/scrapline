@@ -2153,6 +2153,8 @@ export interface Renderer {
   setResolution(dpr: number): void;
   /** Live-update the post-effect quality (high keeps the hurt pulse). */
   setQuality(quality: QualityLevel): void;
+  /** Live-update the logical backing store (issue #459 viewport fill). */
+  setBackingSize(w: number, h: number): void;
 }
 
 /** One capped transient fx flash in world coords. */
@@ -4964,11 +4966,12 @@ function rendererStorage(): SetupStorage | null {
  * browsers) falls back to the 2D canvas backend drawing the same ops.
  */
 export async function createRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
-  // Logical coordinate space (fixed 640x360): captured before init
-  // while the canvas still carries the logical size, so a DPR-scaled
-  // backing buffer never shifts camera/culling math.
-  const logicalW = canvas.width;
-  const logicalH = canvas.height;
+  // Logical coordinate space (issue #459 viewport fill): captured
+  // before init while the canvas still carries the backing size, so a
+  // DPR-scaled backing buffer never shifts camera/culling math. The
+  // live viewport backing mutates via setBackingSize below.
+  let logicalW = canvas.width;
+  let logicalH = canvas.height;
   let lastNow = 0;
   let fpsEma = 60;
   let activeMode: "pixi" | "canvas2d" = "canvas2d";
@@ -5856,6 +5859,24 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           quality = "high";
         }
       },
+      setBackingSize(w: number, h: number): void {
+        try {
+          const cw = Math.max(1, Math.floor(Number(w)));
+          const ch = Math.max(1, Math.floor(Number(h)));
+          if (!Number.isFinite(cw) || !Number.isFinite(ch) || cw <= 0 || ch <= 0) {
+            return;
+          }
+          logicalW = cw;
+          logicalH = ch;
+          try {
+            app.renderer.resize(cw, ch);
+          } catch {
+            // Headless/shorn renderers: culling still follows the update.
+          }
+        } catch {
+          // Backing update never gates the frame.
+        }
+      },
       draw(
         state: StateLike,
         map?: MapLike | TileMapLike | null,
@@ -6065,6 +6086,25 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           quality = parseQuality(next);
         } catch {
           quality = "high";
+        }
+      },
+      setBackingSize(w: number, h: number): void {
+        try {
+          const cw = Math.max(1, Math.floor(Number(w)));
+          const ch = Math.max(1, Math.floor(Number(h)));
+          if (!Number.isFinite(cw) || !Number.isFinite(ch) || cw <= 0 || ch <= 0) {
+            return;
+          }
+          logicalW = cw;
+          logicalH = ch;
+          try {
+            canvas.width = cw;
+            canvas.height = ch;
+          } catch {
+            // Shorn canvas: culling still follows the update.
+          }
+        } catch {
+          // Backing update never gates the frame.
         }
       },
       draw(

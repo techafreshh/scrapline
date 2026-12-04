@@ -17,7 +17,7 @@ import { buildHud, type HudHandles } from "../hud/hud";
 import { buildFeed, type FeedHandles } from "../ui/feed";
 import { buildNametags, type NametagsHandles } from "../ui/nametags";
 import { buildToast, type ToastHandles } from "../ui/toast";
-import { BASE_H, BASE_W } from "../view/resize";
+import { BASE_H, BASE_W, computeBackingStore } from "../view/resize";
 import type { Camera } from "../renderer/camera";
 import type { RosterEntry } from "./roster";
 import {
@@ -222,6 +222,23 @@ export function bindOnline(doc: Document, deps: OnlineBinderDeps = {}): OnlineBi
   // projection, so tags sit above their soldiers like offline).
   let camera: Camera | null = null;
 
+  /** Live viewport backing (issue #459): wider than 640x360 off-16:9. */
+  const currentBacking = (): { w: number; h: number } => {
+    try {
+      if (typeof window !== "undefined") {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        if (Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0) {
+          const backing = computeBackingStore(vw, vh);
+          return { w: backing.width, h: backing.height };
+        }
+      }
+    } catch {
+      // Window unreadable: the 640x360 default stands.
+    }
+    return { w: BASE_W, h: BASE_H };
+  };
+
   const readView = (): string => {
     try {
       if (typeof deps.getView === "function") {
@@ -349,7 +366,8 @@ export function bindOnline(doc: Document, deps: OnlineBinderDeps = {}): OnlineBi
     }
     if (camera === null) {
       try {
-        camera = createOnlineCamera();
+        const backing = currentBacking();
+        camera = createOnlineCamera(backing.w, backing.h);
       } catch {
         camera = null;
       }
@@ -375,6 +393,7 @@ export function bindOnline(doc: Document, deps: OnlineBinderDeps = {}): OnlineBi
       serverLimit = null;
     }
     try {
+      const backing = currentBacking();
       renderOnlineSnapshot({
         renderer,
         rows,
@@ -386,8 +405,8 @@ export function bindOnline(doc: Document, deps: OnlineBinderDeps = {}): OnlineBi
         feed,
         toast,
         camera,
-        canvasW: BASE_W,
-        canvasH: BASE_H,
+        canvasW: backing.w,
+        canvasH: backing.h,
         scoreEl: hud.score,
         scores,
         localName: sessionName,

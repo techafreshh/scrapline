@@ -190,7 +190,8 @@ import {
   applyOverlayScale,
   BASE_H,
   BASE_W,
-  computeLetterboxFit,
+  computeBackingStore,
+  computeFillSize,
   currentRendererResolution,
 } from "./view/resize";
 import {
@@ -273,21 +274,22 @@ if (!(el instanceof HTMLCanvasElement)) {
   throw new Error('scrapline: missing <canvas id="game">');
 }
 const canvas = el;
-// Fixed 640x360 backing store (matches the camera.ts `#game 640x360`
-// clamp contract): the bare `<canvas id="game">` tag carries no size
-// attrs, so set the store here before the lazy Pixi
-// `app.init({ canvas, width: canvas.width, ... })` path or the canvas2d
-// fallback reads it; CSS scales the element to the stage width.
-/** Logical sim/camera coordinate width in px (fixed backing store). */
-const LOGICAL_W = BASE_W;
-/** Logical sim/camera coordinate height in px (fixed backing store). */
-const LOGICAL_H = BASE_H;
-canvas.width = LOGICAL_W;
-canvas.height = LOGICAL_H;
+// Viewport-fill backing store (issue #459): the bare `<canvas id="game">`
+// tag carries no size attrs, so seed the 640x360 default here before the
+// lazy Pixi `app.init({ canvas, width: canvas.width, ... })` path or the
+// canvas2d fallback reads it; applyResponsiveSize below expands the store
+// past 640x360 on off-16:9 windows at a uniform scale so pixels stay
+// square and the camera shows more world instead of letterboxing.
+/** Live logical backing width in px (viewport fill, uniform scale). */
+let backingW = BASE_W;
+/** Live logical backing height in px (viewport fill, uniform scale). */
+let backingH = BASE_H;
+canvas.width = backingW;
+canvas.height = backingH;
 
 const keys = createKeyState();
 /** Aim origin in canvas CSS pixels (canvas center before match start). */
-const aimOrigin = { x: LOGICAL_W / 2, y: LOGICAL_H / 2 };
+const aimOrigin = { x: backingW / 2, y: backingH / 2 };
 
 /** Live gamepad edge tracker: the connect toast fires once per plug-in. */
 const padTracker = createGamepadTracker();
@@ -758,15 +760,36 @@ function refreshCachedProfile(): void {
   }
 }
 let renderer: Renderer | null = null;
-/** Letterbox-fit the canvas/stage to the window, refresh the density. */
+/** Viewport-fill the canvas/stage to the window (issue #459), refresh density. */
 function applyResponsiveSize(): void {
-  const size = computeLetterboxFit(window.innerWidth, window.innerHeight);
-  applyLetterbox(canvas, document.getElementById("stage"), size);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const fill = computeFillSize(vw, vh);
+  const backing = computeBackingStore(vw, vh);
+  backingW = backing.width;
+  backingH = backing.height;
+  if (renderer !== null) {
+    try {
+      renderer.setBackingSize(backingW, backingH);
+    } catch {
+      // Backing update never gates the CSS fill below.
+    }
+  } else {
+    try {
+      canvas.width = backingW;
+      canvas.height = backingH;
+    } catch {
+      // Shorn canvas: the CSS fill below still removes the bars.
+    }
+  }
+  applyLetterbox(canvas, document.getElementById("stage"), fill);
   // Logical-px overlays stretch onto the CSS-sized stage (issue #392):
   // skipped when the node is missing, like the renderer null guard.
-  applyOverlayScale(document.getElementById("nametags"), size);
+  // The stamp uses the live backing (issue #459) so nametag anchors
+  // land on the widened world instead of the 640x360 default.
+  applyOverlayScale(document.getElementById("nametags"), fill, backingW, backingH);
   // Sibling overlay drifts the same way (issue #398): same scale stamp.
-  applyOverlayScale(document.getElementById("padlabels"), size);
+  applyOverlayScale(document.getElementById("padlabels"), fill, backingW, backingH);
   cachedRect = null;
   if (renderer !== null) {
     renderer.setResolution(currentRendererResolution());
@@ -964,6 +987,8 @@ function updateCameraFromLocal(dtSeconds: number): void {
     world.map.widthPixels,
     world.map.heightPixels,
     dtSeconds,
+    backingW,
+    backingH,
   );
 }
 
@@ -988,13 +1013,13 @@ function refreshAimOrigin(): void {
   const height = local.crouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
   const center = projectCamera(
     camera,
-    LOGICAL_W,
-    LOGICAL_H,
+    backingW,
+    backingH,
     local.x + PLAYER_WIDTH / 2,
     local.y + height / 2,
   );
-  aimOrigin.x = (center.x * rect.width) / LOGICAL_W;
-  aimOrigin.y = (center.y * rect.height) / LOGICAL_H;
+  aimOrigin.x = (center.x * rect.width) / backingW;
+  aimOrigin.y = (center.y * rect.height) / backingH;
 }
 
 /** Per-frame hitscan shot details drained from the sim; cleared after each draw. */
@@ -1344,7 +1369,7 @@ function frame(now: number): void {
     accumulator = 0;
   }
   if (camera === null) {
-    camera = createCamera(world.map.widthPixels, world.map.heightPixels);
+    camera = createCamera(world.map.widthPixels, world.map.heightPixels, backingW, backingH);
   }
   updateCameraFromLocal(dt);
   refreshAimOrigin();
@@ -1380,7 +1405,7 @@ function frame(now: number): void {
       trauma: camera.trauma,
       shakeX: camera.shakeX,
       shakeY: camera.shakeY,
-      view: viewSize(camera, LOGICAL_W, LOGICAL_H),
+      view: viewSize(camera, backingW, backingH),
     };
   }
   shotsThisFrame.length = 0;
@@ -1454,8 +1479,8 @@ function frame(now: number): void {
           : row,
       ),
       camera,
-      canvasW: LOGICAL_W,
-      canvasH: LOGICAL_H,
+      canvasW: backingW,
+      canvasH: backingH,
       show: cachedShowNameTags,
       localId: 0,
       localName: cachedProfile.name,
@@ -1474,8 +1499,8 @@ function frame(now: number): void {
       updatePadlabels(padlabels, {
         pickups: world.pickups,
         camera,
-        canvasW: LOGICAL_W,
-        canvasH: LOGICAL_H,
+        canvasW: backingW,
+        canvasH: backingH,
         focusX: local.x + PLAYER_WIDTH / 2,
         focusY: local.y + focusHeight / 2,
         heldWeapon: local.weapon,
@@ -1484,8 +1509,8 @@ function frame(now: number): void {
       updatePadlabels(padlabels, {
         pickups: world.pickups,
         camera,
-        canvasW: LOGICAL_W,
-        canvasH: LOGICAL_H,
+        canvasW: backingW,
+        canvasH: backingH,
       });
     }
   }
@@ -1937,7 +1962,7 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
   }
   deaths = new Array(match.players.length).fill(0);
   lastLocalKiller = null;
-  camera = createCamera(world.map.widthPixels, world.map.heightPixels);
+  camera = createCamera(world.map.widthPixels, world.map.heightPixels, backingW, backingH);
   window.__camera = {
     x: camera.x,
     y: camera.y,
@@ -1947,7 +1972,7 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
     trauma: camera.trauma,
     shakeX: camera.shakeX,
     shakeY: camera.shakeY,
-    view: viewSize(camera, LOGICAL_W, LOGICAL_H),
+    view: viewSize(camera, backingW, backingH),
   };
   // Snap the fresh camera onto the local player so the match opens
   // framed (updateCamera eases 10%/frame; ~120 steps converges fully).
@@ -1965,6 +1990,9 @@ function startMatch(config: SetupConfig, options?: { persist?: boolean }): void 
         target.y,
         world.map.widthPixels,
         world.map.heightPixels,
+        1 / 60,
+        backingW,
+        backingH,
       );
     }
   }
@@ -2683,9 +2711,9 @@ if (endCloseButton instanceof HTMLButtonElement) {
   });
 }
 
-// Letterbox-fit before the first frame so probes read the CSS box
-// synchronously on load (the async renderer continuation re-applies
-// density once the backend exists).
+// Viewport-fill before the first frame (issue #459) so probes read the
+// full-window CSS box synchronously on load (the async renderer
+// continuation re-applies density plus backing once the backend exists).
 applyResponsiveSize();
 // Aim origin in CSS pixels (rect-based) before the first event or frame.
 refreshAimOrigin();

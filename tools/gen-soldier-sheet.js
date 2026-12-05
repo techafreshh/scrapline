@@ -1,4 +1,4 @@
-// ME-08 soldier sprite-sheet generator (issue #461).
+// ME-08 soldier sprite-sheet generator (issues #461, revised #473).
 //
 // The issue asks for a generated soldier sprite sheet matching
 // docs/ui-prompts/results/ME-08-v1.jpg (helmet + cyan visor slit,
@@ -9,6 +9,15 @@
 // twelve-colour palette only (docs/ui-prompts/README.md section 2),
 // strict pixel grid (every logical pixel a hard square, no
 // anti-aliasing), flat #FF00FF ground, 1px #0b0f1a outline.
+//
+// Revision (#473): the first cut read as a near-black silhouette —
+// narrow torso, stick limbs, PLATE/INK-led fills averaging ~52
+// luminance against a ~37-55 slate backdrop. This cut keeps the
+// design language but goes chunky and mid-tone: 24px torso, 21px
+// pauldron, 7px limbs, 16px boots, 5px rifle, EDGE/MUTED-led plates
+// so the idle card averages in the mid-80s — clear of both the dark
+// slate backdrop and the pale platform tops — with the orange stripe
+// and cyan visor reading at 80px wide.
 //
 // Layout: 11 cells in one row, side-on, facing right, 80x110 logical
 // each (the committed Soldier card box, so manifest w/h and the
@@ -146,121 +155,144 @@ function outline(g) {
 
 /**
  * Upper body: helmet + cyan visor slit, pauldron with welded orange
- * stripe, exosuit torso, compact jetpack with intake stripe, slung
- * rifle. Everything rides torsoDy (bob / crouch shift).
+ * stripe, exosuit torso, compact jetpack, slung rifle. Chunky ME-08
+ * proportions (issue #473): 24px helmet dome, 21px pauldron, 24px
+ * torso, 5px rifle — and mid-tone EDGE/MUTED plates under the 1px
+ * outline so the figure holds against dark slate. Everything rides
+ * torsoDy (bob / crouch shift).
  */
 function upperBody(g, s) {
   const D = s.torsoDy;
-  // Jetpack (behind the torso, left side): dark body, twin steel
-  // tanks, orange intake stripe, lime status lamp, twin nozzles.
-  rect(g, 25, 37 + D, 12, 26, PLATE);
-  rect(g, 25, 37 + D, 12, 2, STEEL);
-  rect(g, 27, 39 + D, 3, 20, STEEL);
-  rect(g, 32, 39 + D, 3, 20, STEEL);
-  rect(g, 27, 39 + D, 1, 20, EDGE);
-  rect(g, 25, 44 + D, 12, 2, ORANGE);
-  set(g, 35, 39 + D, LIME);
-  set(g, 35, 40 + D, LIME);
-  rect(g, 27, 63 + D, 3, 5, INK);
-  rect(g, 32, 63 + D, 3, 5, INK);
-  rect(g, 37, 42 + D, 3, 2, MUTED);
-  rect(g, 37, 54 + D, 3, 2, MUTED);
-  // Torso: steel plate, dark left shade, dithered lower band, pale
-  // chest lamp, dark belt with gold buckle.
-  rect(g, 40, 32 + D, 16, 28, STEEL);
-  rect(g, 40, 32 + D, 3, 28, PLATE);
-  rect(g, 41, 32 + D, 14, 2, EDGE);
-  dither(g, 43, 52 + D, 11, 8, STEEL, PLATE);
-  set(g, 53, 36 + D, LIME);
-  set(g, 53, 37 + D, LIME);
-  rect(g, 39, 60 + D, 17, 5, INK);
+  // Jetpack (behind the torso, left side): STEEL body, twin EDGE
+  // tanks with a PLATE gutter, MUTED top cap, orange intake band,
+  // lime lamp, twin PLATE nozzles, MUTED frame straps.
+  rect(g, 22, 36 + D, 13, 28, STEEL);
+  rect(g, 23, 38 + D, 4, 22, EDGE);
+  rect(g, 30, 38 + D, 4, 22, EDGE);
+  rect(g, 28, 38 + D, 2, 22, PLATE);
+  rect(g, 22, 36 + D, 13, 3, MUTED);
+  rect(g, 22, 44 + D, 13, 3, ORANGE);
+  set(g, 33, 38 + D, LIME);
+  set(g, 33, 39 + D, LIME);
+  rect(g, 24, 64 + D, 4, 4, PLATE);
+  rect(g, 30, 64 + D, 4, 4, PLATE);
+  rect(g, 35, 42 + D, 2, 3, MUTED);
+  rect(g, 35, 54 + D, 2, 3, MUTED);
+  // Torso: EDGE plate, STEEL back shade, MUTED collar and chest
+  // plate, lime chest lamp, dithered lower band, PLATE belt with a
+  // gold buckle.
+  rect(g, 36, 32 + D, 24, 30, EDGE);
+  rect(g, 36, 32 + D, 4, 30, STEEL);
+  rect(g, 38, 32 + D, 20, 3, MUTED);
+  rect(g, 42, 37 + D, 12, 9, MUTED);
+  set(g, 56, 38 + D, LIME);
+  set(g, 56, 39 + D, LIME);
+  dither(g, 40, 48 + D, 16, 12, EDGE, STEEL);
+  rect(g, 35, 60 + D, 25, 5, PLATE);
+  set(g, 46, 61 + D, GOLD);
   set(g, 47, 61 + D, GOLD);
   set(g, 48, 61 + D, GOLD);
-  // Pauldron (front shoulder): steel dome, pale top edge, welded
-  // orange stripe, gold rivet.
-  rect(g, 48, 31 + D, 13, 10, STEEL);
-  rect(g, 48, 31 + D, 13, 2, EDGE);
-  rect(g, 48, 36 + D, 13, 2, ORANGE);
-  set(g, 50, 33 + D, GOLD);
-  set(g, 51, 33 + D, GOLD);
-  // Helmet: steel dome, pale crown, dark jaw, cyan visor slit with a
-  // pale glint at the front edge.
-  rect(g, 41, 9 + D, 19, 13, STEEL);
-  rect(g, 43, 9 + D, 12, 2, EDGE);
-  rect(g, 41, 20 + D, 5, 2, PLATE);
-  rect(g, 46, 22 + D, 10, 4, STEEL);
-  rect(g, 46, 22 + D, 10, 1, PLATE);
-  rect(g, 50, 18 + D, 9, 2, CYAN);
-  set(g, 57, 18 + D, PALE);
-  set(g, 58, 18 + D, PALE);
-  rect(g, 47, 26 + D, 5, 6, PLATE);
-  // Slung rifle, diagonal across the chest: dark barrel, pale top
-  // edge, gold front sight, plate stock, dark grip.
-  seg(g, 33, 58 + D, 59, 36 + D, 3, INK);
-  seg(g, 33, 57 + D, 59, 35 + D, 1, TEXT);
-  rect(g, 30, 56 + D, 5, 6, PLATE);
-  rect(g, 30, 56 + D, 5, 1, STEEL);
-  rect(g, 52, 44 + D, 3, 6, INK);
-  rect(g, 45, 49 + D, 3, 5, STEEL);
-  set(g, 59, 34 + D, GOLD);
-  set(g, 59, 35 + D, GOLD);
-  seg(g, 48, 34 + D, 40, 62 + D, 2, MUTED);
+  // Neck filler (STEEL) so no daylight shows between jaw and collar.
+  // Drawn before the pauldron so the welded stripe wins the overlap.
+  rect(g, 46, 25 + D, 8, 7, STEEL);
+  // Pauldron (front shoulder): MUTED dome, TEXT top edge, EDGE
+  // underside, diagonal welded orange stripe, gold rivets.
+  rect(g, 44, 30 + D, 21, 13, MUTED);
+  rect(g, 44, 30 + D, 21, 2, TEXT);
+  rect(g, 44, 41 + D, 21, 2, EDGE);
+  for (let j = 0; j < 12; j += 1) {
+    rect(g, 46 + Math.floor(j * 0.55), 31 + D + j, 3, 1, ORANGE);
+  }
+  set(g, 56, 33 + D, GOLD);
+  set(g, 57, 33 + D, GOLD);
+  // Helmet: EDGE dome, MUTED crown, PLATE rear vent, STEEL jaw
+  // with a dark chin line, full-width cyan visor slit, pale glint.
+  rect(g, 38, 8 + D, 24, 16, EDGE);
+  rect(g, 40, 8 + D, 18, 3, MUTED);
+  rect(g, 38, 12 + D, 3, 6, PLATE);
+  rect(g, 44, 21 + D, 15, 4, STEEL);
+  rect(g, 44, 24 + D, 15, 1, PLATE);
+  rect(g, 47, 16 + D, 15, 3, CYAN);
+  set(g, 58, 16 + D, PALE);
+  set(g, 59, 16 + D, PALE);
+  set(g, 60, 16 + D, PALE);
+  set(g, 61, 16 + D, PALE);
+  // Slung rifle held across the chest (clear of the pauldron so the
+  // stripe survives): 5px STEEL body, TEXT top edge, PLATE stock,
+  // STEEL grip and mag, gold front sight, MUTED sling to the belt.
+  seg(g, 26, 62 + D, 64, 44 + D, 5, STEEL);
+  seg(g, 26, 61 + D, 64, 43 + D, 1, TEXT);
+  rect(g, 22, 59 + D, 6, 7, PLATE);
+  rect(g, 22, 59 + D, 6, 2, EDGE);
+  rect(g, 48, 47 + D, 4, 7, STEEL);
+  rect(g, 60, 40 + D, 3, 4, GOLD);
+  rect(g, 40, 54 + D, 4, 6, STEEL);
+  seg(g, 56, 42 + D, 46, 60 + D, 2, MUTED);
 }
 
-/** Back arm (behind torso): muted sleeve, dark glove. */
+/** Back arm (behind torso): EDGE sleeve, PLATE glove. */
 function backArm(g, s) {
   const D = s.torsoDy;
   const [sx, sy, ex, ey, hx, hy] = s.armB;
-  seg(g, sx, sy + D, ex, ey + D, 3, MUTED);
-  seg(g, ex, ey + D, hx, hy + D, 3, MUTED);
-  disc(g, ex, ey + D, 2, MUTED);
-  rect(g, hx - 1, hy + D - 1, 3, 3, INK);
+  seg(g, sx, sy + D, ex, ey + D, 5, EDGE);
+  seg(g, ex, ey + D, hx, hy + D, 5, EDGE);
+  disc(g, ex, ey + D, 2, EDGE);
+  rect(g, hx - 2, hy + D - 2, 5, 4, PLATE);
 }
 
-/** Back leg: plate trouser, steel knee, dark boot with pale shin cut. */
+/**
+ * Back leg: EDGE trouser with a STEEL inner shade, MUTED knee cap
+ * and shin cut, STEEL boot with a MUTED toe and PLATE sole.
+ */
 function backLeg(g, s) {
   const [hx, hy, kx, ky, ax, ay] = s.legB;
-  seg(g, hx, hy, kx, ky, 5, PLATE);
-  disc(g, kx, ky, 3, STEEL);
-  seg(g, kx, ky, ax, ay, 4, PLATE);
-  seg(g, kx, ky, ax, ay - 3, 1, EDGE);
-  rect(g, ax - 4, ay, 9, 5, INK);
-  rect(g, ax - 4, ay, 9, 1, STEEL);
+  seg(g, hx, hy, kx, ky, 7, EDGE);
+  seg(g, hx - 2, hy, kx - 2, ky, 3, STEEL);
+  disc(g, kx, ky, 3, MUTED);
+  seg(g, kx, ky, ax, ay, 7, EDGE);
+  seg(g, kx - 2, ky, ax - 2, ay, 3, STEEL);
+  rect(g, ax - 4, ay - 6, 8, 3, MUTED);
+  rect(g, ax - 8, ay - 1, 16, 6, STEEL);
+  rect(g, ax - 2, ay - 1, 7, 4, MUTED);
+  rect(g, ax - 8, ay + 3, 16, 2, PLATE);
 }
 
 /** Front leg: same kit, drawn over the torso hem. */
 function frontLeg(g, s) {
   const [hx, hy, kx, ky, ax, ay] = s.legF;
-  seg(g, hx, hy, kx, ky, 5, PLATE);
-  disc(g, kx, ky, 3, STEEL);
-  seg(g, kx, ky, ax, ay, 4, PLATE);
-  seg(g, kx, ky, ax, ay - 3, 1, EDGE);
-  rect(g, ax - 4, ay, 9, 5, INK);
-  rect(g, ax - 4, ay, 9, 1, STEEL);
+  seg(g, hx, hy, kx, ky, 7, EDGE);
+  seg(g, hx - 2, hy, kx - 2, ky, 3, STEEL);
+  disc(g, kx, ky, 3, MUTED);
+  seg(g, kx, ky, ax, ay, 7, EDGE);
+  seg(g, kx - 2, ky, ax - 2, ay, 3, STEEL);
+  rect(g, ax - 4, ay - 6, 8, 3, MUTED);
+  rect(g, ax - 8, ay - 1, 16, 6, STEEL);
+  rect(g, ax - 2, ay - 1, 7, 4, MUTED);
+  rect(g, ax - 8, ay + 3, 16, 2, PLATE);
 }
 
 /** Front arm over the rifle (hand rests at the grip). */
 function frontArm(g, s) {
   const D = s.torsoDy;
   const [sx, sy, ex, ey, hx, hy] = s.armF;
-  seg(g, sx, sy + D, ex, ey + D, 3, MUTED);
-  seg(g, ex, ey + D, hx, hy + D, 3, MUTED);
-  disc(g, ex, ey + D, 2, MUTED);
-  rect(g, hx - 1, hy + D - 1, 3, 3, INK);
+  seg(g, sx, sy + D, ex, ey + D, 5, EDGE);
+  seg(g, ex, ey + D, hx, hy + D, 5, EDGE);
+  disc(g, ex, ey + D, 2, EDGE);
+  rect(g, hx - 2, hy + D - 2, 5, 5, PLATE);
 }
 
-// Standing arm/leg defaults (idle-a). Hips: front (50,65), back (44,65).
-function standingLegs(dyF, dyB) {
+// Standing arm/leg defaults (idle-a). Hips: front (52,65), back (42,65).
+function standingLegs() {
   return {
-    legF: [50, 65, 52, 82, 52, 97 + (dyF || 0)],
-    legB: [44, 65, 43, 82, 42, 97 + (dyB || 0)],
+    legF: [52, 65, 54, 82, 54, 97],
+    legB: [42, 65, 40, 82, 39, 97],
   };
 }
 
 function standingArms() {
   return {
-    armF: [52, 36, 59, 45, 55, 53],
-    armB: [43, 38, 39, 48, 41, 57],
+    armF: [54, 38, 59, 46, 51, 50],
+    armB: [40, 38, 35, 49, 37, 58],
   };
 }
 
@@ -273,125 +305,133 @@ function poseSpec(name) {
       // Breath: torso up one, front heel lifted, front hand shifted.
       return {
         torsoDy: -1,
-        ...standingLegs(-2, 0),
-        armF: [52, 36, 59, 44, 56, 52],
-        armB: [43, 38, 39, 48, 41, 57],
+        legF: [52, 64, 54, 81, 54, 95],
+        legB: [42, 64, 40, 81, 39, 96],
+        armF: [54, 38, 59, 46, 52, 49],
+        armB: [40, 38, 35, 49, 37, 58],
       };
     case "run-0":
       // Contact, front leg forward-down, back leg toe-off behind.
       return {
         torsoDy: 0,
-        legF: [50, 65, 60, 80, 62, 93],
-        legB: [44, 65, 38, 80, 33, 89],
-        armF: [52, 36, 56, 45, 50, 50],
-        armB: [43, 38, 44, 47, 47, 53],
+        legF: [52, 65, 62, 80, 64, 93],
+        legB: [42, 65, 36, 80, 31, 89],
+        armF: [54, 38, 57, 47, 51, 52],
+        armB: [40, 38, 38, 48, 42, 54],
       };
     case "run-1":
       // Mid-stance: front plant bent, back knee driving through.
       return {
         torsoDy: 1,
-        legF: [50, 66, 53, 84, 52, 100],
-        legB: [44, 66, 48, 80, 52, 88],
-        armF: [52, 37, 55, 46, 52, 52],
-        armB: [43, 39, 42, 48, 44, 54],
+        legF: [52, 66, 55, 84, 54, 100],
+        legB: [42, 66, 46, 80, 50, 88],
+        armF: [54, 39, 56, 48, 52, 54],
+        armB: [40, 39, 38, 49, 41, 55],
       };
     case "run-2":
       // Opposite contact: back leg forward-down, front leg toe-off.
       return {
         torsoDy: 0,
-        legF: [50, 65, 44, 80, 40, 90],
-        legB: [44, 65, 54, 80, 58, 93],
-        armF: [52, 36, 58, 45, 56, 51],
-        armB: [43, 38, 40, 47, 38, 53],
+        legF: [52, 65, 42, 80, 38, 90],
+        legB: [42, 65, 56, 80, 60, 93],
+        armF: [54, 38, 59, 47, 57, 53],
+        armB: [40, 38, 37, 47, 35, 53],
       };
     case "run-3":
       // Swing-through: front knee high, back leg planted, torso up.
       return {
         torsoDy: -1,
-        legF: [50, 64, 60, 74, 58, 86],
-        legB: [44, 64, 45, 82, 44, 99],
-        armF: [52, 35, 57, 44, 53, 50],
-        armB: [43, 37, 43, 46, 46, 52],
+        legF: [52, 64, 62, 74, 60, 86],
+        legB: [42, 64, 43, 82, 42, 99],
+        armF: [54, 37, 59, 45, 55, 51],
+        armB: [40, 37, 38, 47, 42, 53],
       };
     case "jet-a":
       // Tuck: both knees up, hands on the pack straps.
       return {
         torsoDy: -1,
-        legF: [50, 64, 58, 76, 56, 88],
-        legB: [44, 64, 48, 78, 46, 90],
-        armF: [52, 35, 57, 42, 56, 44],
-        armB: [43, 37, 40, 44, 42, 46],
+        legF: [52, 64, 60, 76, 58, 88],
+        legB: [42, 64, 46, 78, 44, 90],
+        armF: [54, 37, 58, 43, 57, 45],
+        armB: [40, 37, 37, 44, 39, 46],
       };
     case "jet-b":
       // Deeper tuck: heels higher, knees forward.
       return {
         torsoDy: -2,
-        legF: [50, 63, 60, 74, 57, 84],
-        legB: [44, 63, 50, 76, 47, 86],
-        armF: [52, 34, 57, 41, 56, 43],
-        armB: [43, 36, 40, 43, 42, 45],
+        legF: [52, 63, 62, 74, 59, 84],
+        legB: [42, 63, 48, 76, 45, 86],
+        armF: [54, 36, 58, 42, 57, 44],
+        armB: [40, 36, 37, 43, 39, 45],
       };
     case "crouch":
       // Folded legs, whole upper body shifted down twelve.
       return {
         torsoDy: 12,
-        legF: [50, 77, 62, 80, 60, 99],
-        legB: [44, 77, 52, 82, 44, 99],
-        armF: [52, 48, 59, 56, 55, 63],
-        armB: [43, 50, 39, 59, 41, 67],
+        legF: [52, 77, 64, 80, 62, 99],
+        legB: [42, 77, 52, 82, 42, 99],
+        armF: [54, 38, 60, 48, 57, 56],
+        armB: [40, 38, 36, 49, 38, 58],
       };
     case "fall":
       // Dangle: legs straight down, toes pointed, arms out.
       return {
         torsoDy: 0,
-        legF: [50, 65, 53, 85, 53, 100],
-        legB: [44, 65, 41, 85, 40, 101],
-        armF: [52, 36, 60, 42, 62, 48],
-        armB: [43, 38, 37, 44, 35, 50],
+        legF: [52, 65, 55, 85, 55, 100],
+        legB: [42, 65, 39, 85, 37, 101],
+        armF: [54, 38, 62, 44, 64, 50],
+        armB: [40, 38, 34, 44, 32, 50],
       };
     default:
       throw new Error(`unknown frame ${name}`);
   }
 }
 
-/** Downed figure: horizontal torso, dark visor, flung limbs. */
+/**
+ * Downed figure: horizontal torso, dark visor, flung limbs. Chunky
+ * like the live frames: EDGE torso with a MUTED top plate, MUTED
+ * pauldron with the welded stripe, EDGE helmet, STEEL limbs.
+ */
 function deadFigure(g) {
   // Dropped rifle above the body.
-  seg(g, 24, 80, 50, 74, 3, INK);
-  seg(g, 24, 79, 50, 73, 1, TEXT);
-  rect(g, 20, 78, 5, 6, PLATE);
-  set(g, 50, 72, GOLD);
-  set(g, 50, 73, GOLD);
-  // Torso horizontal, shade band underneath.
-  rect(g, 20, 88, 32, 10, STEEL);
-  rect(g, 20, 95, 32, 3, PLATE);
-  rect(g, 21, 88, 30, 2, EDGE);
-  set(g, 30, 90, LIME);
-  set(g, 30, 91, LIME);
-  dither(g, 36, 92, 12, 4, STEEL, PLATE);
+  seg(g, 20, 80, 52, 72, 5, STEEL);
+  seg(g, 20, 79, 52, 71, 1, TEXT);
+  rect(g, 16, 77, 5, 7, PLATE);
+  rect(g, 47, 68, 3, 4, GOLD);
+  // Torso horizontal, MUTED top plate, PLATE shade underneath.
+  rect(g, 18, 88, 36, 11, EDGE);
+  rect(g, 18, 88, 36, 3, MUTED);
+  rect(g, 18, 96, 36, 3, PLATE);
+  dither(g, 34, 91, 12, 4, EDGE, STEEL);
   // Pauldron on top with the welded stripe (identifies the soldier).
-  rect(g, 40, 82, 12, 7, STEEL);
-  rect(g, 40, 82, 12, 1, EDGE);
-  rect(g, 40, 85, 12, 2, ORANGE);
-  // Head at the right: helmet dome, visor powered OFF (dark).
-  rect(g, 53, 81, 15, 13, STEEL);
-  rect(g, 54, 81, 11, 2, EDGE);
-  rect(g, 58, 86, 8, 2, INK);
-  rect(g, 55, 91, 9, 3, PLATE);
+  rect(g, 38, 81, 14, 8, MUTED);
+  rect(g, 38, 81, 14, 2, TEXT);
+  rect(g, 38, 84, 14, 3, ORANGE);
+  rect(g, 38, 87, 14, 2, EDGE);
+  // Head at the right: EDGE helmet, MUTED crown, visor powered OFF.
+  rect(g, 55, 80, 16, 14, EDGE);
+  rect(g, 55, 80, 16, 3, MUTED);
+  rect(g, 60, 85, 9, 3, INK);
+  rect(g, 57, 91, 10, 3, PLATE);
+  rect(g, 52, 86, 4, 6, STEEL);
   // Jetpack riding on top of the torso.
-  rect(g, 28, 80, 10, 6, PLATE);
-  rect(g, 28, 80, 10, 1, STEEL);
-  rect(g, 28, 82, 10, 2, ORANGE);
-  rect(g, 29, 86, 3, 4, INK);
-  // Legs extended left, boots at the far end.
-  seg(g, 22, 92, 10, 90, 5, MUTED);
-  rect(g, 3, 88, 7, 5, INK);
-  seg(g, 22, 96, 11, 96, 5, PLATE);
-  rect(g, 4, 94, 7, 5, INK);
+  rect(g, 26, 79, 12, 7, STEEL);
+  rect(g, 26, 79, 12, 2, MUTED);
+  rect(g, 26, 82, 12, 3, ORANGE);
+  rect(g, 30, 85, 6, 4, PLATE);
+  // Legs extended left, STEEL boots at the far end.
+  seg(g, 20, 91, 10, 89, 7, EDGE);
+  seg(g, 18, 91, 10, 89, 3, STEEL);
+  rect(g, 2, 87, 9, 6, STEEL);
+  rect(g, 2, 91, 9, 2, PLATE);
+  seg(g, 20, 96, 11, 95, 7, EDGE);
+  seg(g, 18, 96, 11, 95, 3, STEEL);
+  rect(g, 3, 93, 9, 6, STEEL);
+  rect(g, 3, 97, 9, 2, PLATE);
   // Draped front arm, small red mark at the hip.
-  seg(g, 48, 94, 56, 100, 3, MUTED);
-  rect(g, 55, 99, 3, 3, INK);
-  rect(g, 30, 93, 3, 2, RED);
+  seg(g, 48, 96, 58, 101, 5, EDGE);
+  rect(g, 57, 100, 4, 4, PLATE);
+  rect(g, 28, 93, 3, 2, RED);
 }
 
 function drawFrame(name) {

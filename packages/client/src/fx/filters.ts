@@ -1,9 +1,10 @@
 // Cheap quality-toggleable post effects: glow halos, shockwave rings,
 // and a chromatic hurt pulse. Pure (no DOM, no Pixi import): small state
 // models plus twin Pixi/canvas2d painters so headless canvas2d probes
-// observe the same pixels the Pixi backend shows. Real `pixi-filters`
-// (Glow/Shockwave/RGBSplit) attach lazily on the Pixi path only (see
-// renderer/index.ts); these pooled/immediate twins are the
+// observe the same pixels the Pixi backend shows. The real `pixi-filters`
+// Glow attaches lazily on the Pixi path only (see renderer/index.ts);
+// stage/world passes stay off because fullscreen filter passes corrupt
+// combat frames (issue #472). These pooled/immediate twins are the
 // probe-visible path on both backends and on every quality level
 // except the chromatic pulse, which low quality skips entirely.
 //
@@ -49,6 +50,41 @@ export const GLOW_CORE_HEX = 0xffffff;
 export const GLOW_CORE_CSS = "#ffffff";
 /** Hurt-pulse window in ms (matches HURT_FLASH_MS in view/anim.ts). */
 export const HURT_PULSE_MS = 150;
+/**
+ * Pixi post-filter target assignment (issue #472): which layers may
+ * carry a GPU filter. The stage and world layers never take one — a
+ * fullscreen channel-split or displacement pass shifts whole-frame
+ * pixels during combat (magenta/green speckle, ghosted platforms,
+ * full-width bands), which the combat-frame probes read as
+ * corruption. The fx layer keeps the localized glow on high quality
+ * once the filter chunk loads; everything else paints through the
+ * pooled twins (chromatic wash, stroked rings) on both backends.
+ * Pure: no DOM, no Pixi import, so unit-testable under node.
+ */
+export interface PostFilterPlan {
+  /** The stage layer never takes a filter. */
+  stage: null;
+  /** The world-graphics layer never takes a filter. */
+  world: null;
+  /** The fx layer takes the glow filter only when it is loaded. */
+  fx: "glow" | null;
+}
+
+/**
+ * Resolve the Pixi post-filter plan for a quality level: fx glow on
+ * high quality with the filter chunk loaded, every other layer
+ * always clear. Pure: no DOM, no Pixi import.
+ */
+export function postFilterPlan(
+  quality: QualityLevel,
+  glowReady: boolean,
+): PostFilterPlan {
+  return {
+    stage: null,
+    world: null,
+    fx: quality === "high" && glowReady === true ? "glow" : null,
+  };
+}
 /** Chromatic overlay peak alpha (fullscreen warm wash). */
 export const CHROMATIC_ALPHA = 0.22;
 /** Chromatic overlay Pixi hex (warm red shifts hue on any base). */

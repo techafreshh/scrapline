@@ -63,6 +63,7 @@ import {
   paintGlowHaloPixi,
   paintShockwaveRing2D,
   paintShockwaveRingPixi,
+  postFilterPlan,
   shockwaveAlive,
   shockwaveAlphaAt,
   shockwaveRadiusAt,
@@ -256,10 +257,10 @@ const DEFAULT_ARENA_TILES_H = 20;
 const FLASH_TTL = 10;
 /** Cap on live event flashes (oldest dropped first). */
 const MAX_FLASHES = 24;
-/** Tracer line lifetime in draws (~150ms at 60 fps). */
-export const TRACER_TTL = 9;
-/** Sniper tracer lifetime in draws (~100ms: thin and fast, issue #460). */
-export const SNIPER_TRACER_TTL = 6;
+/** Tracer line lifetime in draws (~50ms at 60 fps: one quad, 2-3 frames, issue #472). */
+export const TRACER_TTL = 3;
+/** Sniper tracer lifetime in draws (~33ms: thin and fast, issue #460, inside the 2-3 frame budget). */
+export const SNIPER_TRACER_TTL = 2;
 /** Muzzle-flash lifetime in draws (the required 1-2 frames). */
 export const MUZZLE_TTL = 2;
 /** Cap on live tracer lines (oldest dropped first). */
@@ -1283,6 +1284,23 @@ function combatFxImageFor(key: string): unknown {
 }
 
 /**
+ * True when a decoded combat-fx image carries drawable pixels (issue
+ * #472): both sampled extents finite and positive, so a zero-size or
+ * corrupt frame is rejected instead of being stretched onto the frame.
+ * Pure: no DOM, no clock, so unit-testable under node.
+ */
+export function isUsableFxImageSize(w: unknown, h: unknown): boolean {
+  return (
+    typeof w === "number" &&
+    typeof h === "number" &&
+    Number.isFinite(w) &&
+    Number.isFinite(h) &&
+    w > 0 &&
+    h > 0
+  );
+}
+
+/**
  * Paint one combat-fx pack sprite centered on a world point (issue
  * #425): the staged `particle-pack` card over the vector flash dot at
  * firing/impact/explosion events. A cache miss or an undecoded image
@@ -1316,7 +1334,9 @@ function paintCombatFxSprite(
     const ready =
       (img.complete === true && w0 > 0 && h0 > 0) ||
       ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
-    if (!ready || !Number.isFinite(w0) || !Number.isFinite(h0) || w0 <= 0 || h0 <= 0) {
+    // Zero-size or corrupt frames never draw (issue #472): the
+    // readiness probe above doubles as the still-decoding gate.
+    if (!ready || !isUsableFxImageSize(w0, h0)) {
       return;
     }
     const draw = (
@@ -1352,7 +1372,10 @@ function paintTracerSprite(
     const dx = x2 - x1;
     const dy = y2 - y1;
     const len = Math.hypot(dx, dy);
-    if (!(len > 0.5) || !(width > 0)) {
+    // Non-finite geometry never draws (issue #472): Infinity would
+    // stretch the trail card across the whole frame, NaN is caught
+    // by the same length gate.
+    if (!(len > 0.5) || !Number.isFinite(len) || !(width > 0) || !Number.isFinite(width)) {
       return;
     }
     const img = combatFxImageFor(key) as
@@ -1372,7 +1395,8 @@ function paintTracerSprite(
     const ready =
       (img.complete === true && w0 > 0 && h0 > 0) ||
       ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
-    if (!ready) {
+    // Zero-size or corrupt trail frames never stretch (issue #472).
+    if (!ready || !isUsableFxImageSize(w0, h0)) {
       return;
     }
     ctx.save();
@@ -4877,6 +4901,42 @@ export function isScopedShot(
 }
 
 /**
+ * Tracer segment length in world px (muzzle to impact, straight line).
+ * Pure: no DOM, no clock, so unit-testable under node.
+ */
+export function tracerLength(t: Pick<Tracer, "x1" | "y1" | "x2" | "y2">): number {
+  return Math.hypot(t.x2 - t.x1, t.y2 - t.y1);
+}
+
+/**
+ * Viewport-diagonal guard for hitscan tracers (issue #472): a tracer
+ * longer than the viewport diagonal can never terminate at a visible
+ * impact point, so it would paint as a full-screen streak instead of
+ * a muzzle-to-impact quad. Non-finite endpoints never draw either.
+ * A non-finite or non-positive bound means "no viewport known" and
+ * keeps the tracer, so headless callers without a camera still paint.
+ * Pure: no DOM, no clock, so unit-testable under node.
+ */
+export function tracerWithinViewport(
+  t: Pick<Tracer, "x1" | "y1" | "x2" | "y2">,
+  maxLen: number,
+): boolean {
+  if (
+    !Number.isFinite(t.x1) ||
+    !Number.isFinite(t.y1) ||
+    !Number.isFinite(t.x2) ||
+    !Number.isFinite(t.y2)
+  ) {
+    return false;
+  }
+  if (!Number.isFinite(maxLen) || !(maxLen > 0)) {
+    return true;
+  }
+  const len = tracerLength(t);
+  return Number.isFinite(len) && len <= maxLen;
+}
+
+/**
  * Convert sim shot details into tracer segments (one per pellet) plus
  * one muzzle entry per firing shooter at the weapon-aware barrel tip.
  * Each tracer origin is overridden to the shooter's frame barrel tip
@@ -4885,14 +4945,25 @@ export function isScopedShot(
  * by construction. Tracers carry the shooter's team paint (issue #460:
  * local pale, enemies warm red) and the firing weapon; snipers draw a
  * thin fast line (width 1, SNIPER_TRACER_TTL) and scoped snipers draw
- * no line at all. Pure: no DOM, no clock, so unit-testable under node.
+ * no line at all. Segments longer than maxTracerLen (default: the
+ * arena diagonal) are dropped by the viewport-diagonal guard, so a
+ * bad endpoint can never stretch into a full-screen streak (issue
+ * #472). Pure: no DOM, no clock, so unit-testable under node.
  */
 export function spawnShots(
   tracers: Tracer[],
   muzzles: Muzzle[],
   frame: Frame,
   shots: ShotDetail[],
+  maxTracerLen?: number,
 ): void {
+  const arenaDiag = Math.hypot(frame.arena.width, frame.arena.height);
+  const bound =
+    maxTracerLen !== undefined
+      ? maxTracerLen
+      : Number.isFinite(arenaDiag)
+        ? arenaDiag
+        : Number.POSITIVE_INFINITY;
   const muzzled = new Set<number>();
   for (const shot of shots) {
     const shooter = frame.players[shot.shooter];
@@ -4905,7 +4976,7 @@ export function spawnShots(
     if (!scoped) {
       const sniper = shot.weapon === "sniper";
       const ttl = sniper ? SNIPER_TRACER_TTL : TRACER_TTL;
-      tracers.push({
+      const tracer: Tracer = {
         x1: origin.x,
         y1: origin.y,
         x2: shot.x,
@@ -4916,9 +4987,17 @@ export function spawnShots(
         color: shooter !== undefined ? barrelColor(shooter.index) : 0xfde047,
         css: shooter !== undefined ? barrelCss(shooter.index) : "#fde047",
         weapon: typeof shot.weapon === "string" ? shot.weapon : "pistol",
-      });
-      while (tracers.length > MAX_TRACERS) {
-        tracers.shift();
+      };
+      // Viewport-diagonal guard (issue #472): over-long or
+      // non-finite segments never enter the pool, so neither the
+      // vector stroke nor the trail-sprite stretch can span the
+      // screen. The muzzle block below still runs, so the shot
+      // itself stays visible.
+      if (tracerWithinViewport(tracer, bound)) {
+        tracers.push(tracer);
+        while (tracers.length > MAX_TRACERS) {
+          tracers.shift();
+        }
       }
     }
     if (!muzzled.has(shot.shooter)) {
@@ -5285,7 +5364,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const ambientBed: AmbientBed = createAmbientBed();
   // Renderer-owned post-effect quality (seeded from storage, forwarded
   // from the settings binder). High keeps the chromatic hurt pulse and
-  // the Pixi filter pass; rings, halos, and vignette paint on all levels.
+  // the fx-layer glow; rings, halos, and vignette paint on all levels.
   let quality: QualityLevel = "high";
   try {
     quality = loadQuality(rendererStorage());
@@ -5477,7 +5556,14 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     wasOnBouncePad = onPad;
     const padSquash = bounceSquashScale(now, lastBounceAtMs);
     pushFlashes(flashes, frame, events ?? [], explodes ?? []);
-    spawnShots(tracers, muzzles, frame, shots ?? []);
+    // Viewport-diagonal tracer guard (issue #472): the bound rides
+    // the live camera so a segment longer than the visible diagonal
+    // never enters the pool, however far the sim endpoint flew.
+    const viewDiag =
+      Number.isFinite(cam.scale) && cam.scale > 0
+        ? Math.hypot(logicalW, logicalH) / cam.scale
+        : Number.POSITIVE_INFINITY;
+    spawnShots(tracers, muzzles, frame, shots ?? [], viewDiag);
     // Pooled muzzle flashes ride the same barrel tips as the tracer
     // muzzles (one burst per firing shooter, not per pellet, to cap
     // perf on shotguns) so the 24px probe always finds >= 4. Counts
@@ -5973,35 +6059,28 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   let fxEmitters: FxEmitters | null = null;
   let fxEmittersFailed = false;
 
-  // Lazy Pixi-side post filters (pixi-filters): Glow on the fx
-  // container, Shockwave driven by live rings, RGBSplit while a hurt
-  // flash is live — high quality only. Loaded once, applied
+  // Lazy Pixi-side post filter (pixi-filters): Glow on the fx
+  // container only, high quality only. Stage-wide channel-split and
+  // world displacement passes are deliberately absent: they shift
+  // whole-frame pixels during combat (issue #472), while the pooled
+  // chromatic wash plus the stroked shockwave rings already carry the
+  // hurt/blast read on both backends. Loaded once, applied
   // best-effort; the pooled paint twins stay the probe-visible path.
   let filterCtors: {
     Glow: new (options?: Record<string, unknown>) => unknown;
-    Shock: new (options?: Record<string, unknown>) => unknown;
-    RGB: new (options?: Record<string, unknown>) => unknown;
   } | null = null;
   let filterCtorsPending = false;
   let glowFilter: unknown = null;
-  let shockFilter: unknown = null;
-  let rgbFilter: unknown = null;
 
   function kickFilterLoad(): void {
     if (filterCtors !== null || filterCtorsPending) {
       return;
     }
     filterCtorsPending = true;
-    void Promise.all([
-      import("pixi-filters/glow"),
-      import("pixi-filters/shockwave"),
-      import("pixi-filters/rgb-split"),
-    ])
-      .then(([glowMod, shockMod, rgbMod]) => {
+    void import("pixi-filters/glow")
+      .then((glowMod) => {
         filterCtors = {
           Glow: (glowMod as unknown as { GlowFilter: new (o?: Record<string, unknown>) => unknown }).GlowFilter,
-          Shock: (shockMod as unknown as { ShockwaveFilter: new (o?: Record<string, unknown>) => unknown }).ShockwaveFilter,
-          RGB: (rgbMod as unknown as { RGBSplitFilter: new (o?: Record<string, unknown>) => unknown }).RGBSplitFilter,
         };
       })
       .catch(() => {
@@ -6011,34 +6090,36 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   }
 
   /**
-   * Drive the cached Pixi filters from live fx state (high quality
-   * only). Every assignment is guarded: unknown filter shapes or
-   * shorn stages clear instead of throwing.
+   * Drive the cached Pixi glow from the post-filter plan (high quality
+   * only). The stage and world layers are always cleared: fullscreen
+   * channel-split/displacement passes corrupt combat frames (issue
+   * #472), so only the fx layer ever carries the glow. Every
+   * assignment is guarded: unknown filter shapes or shorn stages
+   * clear instead of throwing.
    */
   function applyPixiFilters(
     stage: { filters: unknown },
     fxLayer: { filters: unknown },
     worldGfx: { filters: unknown },
-    liveCam: Camera,
-    rings: Shockwave[],
-    stampMs: number,
-    pulse: number,
   ): void {
-    if (quality !== "high" || filterCtors === null) {
+    const plan = postFilterPlan(quality, filterCtors !== null);
+    // The stage and world layers always clear (plan targets are null):
+    // fullscreen filter passes corrupt combat frames (issue #472).
+    try {
+      stage.filters = [];
+    } catch {
+      // Shorn stage: pooled paint already covers the frame.
+    }
+    try {
+      worldGfx.filters = [];
+    } catch {
+      // Shorn graphics: pooled paint already covers the frame.
+    }
+    if (plan.fx !== "glow" || filterCtors === null) {
       try {
         fxLayer.filters = [];
       } catch {
         // Shorn layer: pooled paint already covers the frame.
-      }
-      try {
-        worldGfx.filters = [];
-      } catch {
-        // Shorn graphics: pooled paint already covers the frame.
-      }
-      try {
-        stage.filters = [];
-      } catch {
-        // Shorn stage: pooled paint already covers the frame.
       }
       return;
     }
@@ -6049,60 +6130,6 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
       fxLayer.filters = [glowFilter];
     } catch {
       // Glow faults never gate the pooled paint.
-    }
-    try {
-      const live = rings.filter((sw) => shockwaveAlive(sw, stampMs));
-      if (live.length > 0) {
-        const newest = live[live.length - 1] as Shockwave;
-        if (shockFilter === null) {
-          shockFilter = new filterCtors.Shock({});
-        }
-        const center = projectCamera(liveCam, logicalW, logicalH, newest.x, newest.y);
-        const filter = shockFilter as Record<string, unknown>;
-        try {
-          filter["center"] = [center.x, center.y];
-        } catch {
-          // Unknown uniform shape: the stroked ring still shows.
-        }
-        try {
-          filter["time"] = (stampMs - newest.startedMs) / 1000;
-        } catch {
-          // Unknown uniform shape: the stroked ring still shows.
-        }
-        try {
-          filter["radius"] = shockwaveRadiusAt(newest, stampMs) * liveCam.scale;
-        } catch {
-          // Unknown uniform shape: the stroked ring still shows.
-        }
-        worldGfx.filters = [shockFilter];
-      } else {
-        worldGfx.filters = [];
-      }
-    } catch {
-      // Shockwave faults never gate the pooled paint.
-    }
-    try {
-      if (pulse > 0) {
-        if (rgbFilter === null) {
-          rgbFilter = new filterCtors.RGB({});
-        }
-        const split = rgbFilter as Record<string, unknown>;
-        try {
-          split["red"] = { x: -3 * pulse, y: 0 };
-        } catch {
-          // Unknown uniform shape: the wash overlay still shows.
-        }
-        try {
-          split["blue"] = { x: 3 * pulse, y: 0 };
-        } catch {
-          // Unknown uniform shape: the wash overlay still shows.
-        }
-        stage.filters = [rgbFilter];
-      } else {
-        stage.filters = [];
-      }
-    } catch {
-      // RGB-split faults never gate the pooled paint.
     }
   }
 
@@ -6374,18 +6401,15 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           bounceLive,
           scorches.slice(),
         );
-        // High-quality Pixi filter pass (best-effort): Glow on the fx
-        // layer, Shockwave from live rings, RGBSplit while hurt. Low
-        // quality clears every stage filter so no chromatic shift occurs.
+        // High-quality Pixi glow pass (best-effort): glow on the fx
+        // layer only. The stage and world layers always clear (issue
+        // #472: fullscreen filter passes corrupt combat frames), so
+        // low quality and high quality agree everywhere but the fx glow.
         try {
           applyPixiFilters(
             app.stage as unknown as { filters: unknown },
             fxParent as unknown as { filters: unknown },
             graphics as unknown as { filters: unknown },
-            cam,
-            shockwaves,
-            nowMs,
-            hurtPulse,
           );
         } catch {
           // Filter faults never gate the pooled paint.

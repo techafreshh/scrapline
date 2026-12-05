@@ -13,6 +13,7 @@ import {
   JET_EMITTER_CONFIG,
   MUZZLE_EMITTER_CONFIG,
   PICKUP_EMITTER_CONFIG,
+  sanitizeFxEmitterConfig,
 } from "./particles-config";
 
 /** Minimal Pixi container surface (structural, no static pixi.js import). */
@@ -56,7 +57,10 @@ export async function createFxEmitters(parent: FxContainerLike): Promise<FxEmitt
   const EmitterCtor = (lib as unknown as { Emitter: new (p: unknown, c: unknown) => FxEmitterLike })
     .Emitter;
   const make = (config: EmitterConfigV3): FxEmitterLike => {
-    const emitter = new EmitterCtor(parent, config);
+    // Wrong-frame textures are rejected before they reach the GPU
+    // (issue #472): unknown atlas frames collapse to the library's
+    // blank texture instead of a bogus Texture.from URL.
+    const emitter = new EmitterCtor(parent, sanitizeFxEmitterConfig(config));
     emitter.emit = false;
     return emitter;
   };

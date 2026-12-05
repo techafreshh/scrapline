@@ -8,12 +8,16 @@ import {
   MUZZLE_TTL,
   MAX_MUZZLES,
   MAX_TRACERS,
+  SNIPER_TRACER_TTL,
   TRACER_TTL,
   ageFx,
   describeFrame,
   firstShotPerShooter,
+  isUsableFxImageSize,
   spawnShots,
+  tracerLength,
   tracerOpacity,
+  tracerWithinViewport,
   type Frame,
   type Muzzle,
   type Tracer,
@@ -207,5 +211,98 @@ describe("tracer fading", () => {
     expect(tracers[0].x2).toBe(detail.x);
     ageFx(tracers, muzzles);
     expect(tracers.length).toBeLessThanOrEqual(MAX_TRACERS);
+  });
+});
+
+describe("tracer frame budget (issue #472)", () => {
+  it("keeps the 2-3 frame life with snipers shorter than rifles", () => {
+    expect(TRACER_TTL).toBeGreaterThanOrEqual(2);
+    expect(TRACER_TTL).toBeLessThanOrEqual(3);
+    expect(SNIPER_TRACER_TTL).toBeGreaterThanOrEqual(1);
+    expect(SNIPER_TRACER_TTL).toBeLessThan(TRACER_TTL);
+  });
+
+  it("three age ticks drain every tracer to zero", () => {
+    const { frame, details } = rifleShot();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(tracers).toHaveLength(1);
+    for (let i = 0; i < TRACER_TTL; i += 1) {
+      ageFx(tracers, muzzles);
+    }
+    expect(tracers).toHaveLength(0);
+  });
+});
+
+describe("tracer viewport-diagonal guard (issue #472)", () => {
+  it("measures the straight muzzle-to-impact length", () => {
+    expect(tracerLength({ x1: 0, y1: 0, x2: 3, y2: 4 })).toBe(5);
+    expect(tracerLength({ x1: 10, y1: 10, x2: 10, y2: 10 })).toBe(0);
+  });
+
+  it("keeps short segments and drops full-screen ones", () => {
+    const short = { x1: 0, y1: 0, x2: 30, y2: 40 };
+    const long = { x1: 0, y1: 0, x2: 2000, y2: 0 };
+    expect(tracerWithinViewport(short, 100)).toBe(true);
+    expect(tracerWithinViewport(long, 100)).toBe(false);
+    expect(tracerWithinViewport(long, 2000)).toBe(true);
+  });
+
+  it("rejects non-finite endpoints and keeps tracers when no bound is known", () => {
+    const bad = { x1: 0, y1: 0, x2: Number.NaN, y2: 0 };
+    expect(tracerWithinViewport(bad, 10000)).toBe(false);
+    const inf = { x1: 0, y1: 0, x2: Number.POSITIVE_INFINITY, y2: 0 };
+    expect(tracerWithinViewport(inf, 10000)).toBe(false);
+    const short = { x1: 0, y1: 0, x2: 30, y2: 40 };
+    expect(tracerWithinViewport(short, Number.NaN)).toBe(true);
+    expect(tracerWithinViewport(short, -5)).toBe(true);
+  });
+
+  it("drops a cross-map streak but keeps the muzzle so the shot stays visible", () => {
+    const { frame, details } = rifleShot();
+    const far = { ...details[0], x: details[0].x + 5000, y: details[0].y };
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, [far], 100);
+    expect(tracers).toHaveLength(0);
+    expect(muzzles).toHaveLength(1);
+  });
+
+  it("kept tracers stay straight and terminate at the verbatim impact point", () => {
+    const { frame, details } = rifleShot();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details, 10000);
+    expect(tracers).toHaveLength(details.length);
+    for (let i = 0; i < details.length; i += 1) {
+      const tracer = tracers[i];
+      const detail = details[i];
+      expect(tracer.x2).toBe(detail.x);
+      expect(tracer.y2).toBe(detail.y);
+      expect(tracerLength(tracer)).toBeLessThanOrEqual(10000);
+    }
+  });
+
+  it("the default arena-diagonal bound keeps normal in-arena shots", () => {
+    const { frame, details } = shotgunShots();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(tracers).toHaveLength(details.length);
+  });
+});
+
+describe("combat-fx image validation (issue #472)", () => {
+  it("accepts finite positive extents and rejects zero-size or corrupt frames", () => {
+    expect(isUsableFxImageSize(512, 512)).toBe(true);
+    expect(isUsableFxImageSize(1, 1)).toBe(true);
+    expect(isUsableFxImageSize(0, 512)).toBe(false);
+    expect(isUsableFxImageSize(512, 0)).toBe(false);
+    expect(isUsableFxImageSize(-4, 10)).toBe(false);
+    expect(isUsableFxImageSize(Number.NaN, 10)).toBe(false);
+    expect(isUsableFxImageSize(Number.POSITIVE_INFINITY, 10)).toBe(false);
+    expect(isUsableFxImageSize(undefined, 10)).toBe(false);
+    expect(isUsableFxImageSize("512", 512)).toBe(false);
   });
 });

@@ -12,6 +12,8 @@ import {
   MUZZLE_EMITTER_CONFIG,
   PICKUP_EMITTER_CONFIG,
   fxManifestFrame,
+  isKnownFxFrame,
+  sanitizeFxEmitterConfig,
 } from "../src/fx/particles-config";
 import { MAX_PARTICLES } from "../src/fx/particles";
 
@@ -139,5 +141,68 @@ describe("fx emitter configs", () => {
         : [(tex?.config as { texture?: string }).texture as string];
     expect(frames).toContain("fx.flash.1");
     expect(frames).toContain("fx.smoke.2");
+  });
+});
+
+describe("emitter atlas-frame validation (issue #472)", () => {
+  it("accepts committed family frames and rejects wrong-frame references", () => {
+    for (const key of [
+      "fx.muzzle.1",
+      "fx.spark.1",
+      "fx.smoke.2",
+      "fx.flash.1",
+      "fx.fire.0",
+      "fx.flame.0",
+      "fx.trail.1",
+      "fx.sparkle.1",
+    ]) {
+      expect(isKnownFxFrame(key)).toBe(true);
+    }
+    expect(isKnownFxFrame("fx.smoke.9")).toBe(false);
+    expect(isKnownFxFrame("fx.unknown.0")).toBe(false);
+    expect(isKnownFxFrame("")).toBe(false);
+    expect(isKnownFxFrame(null)).toBe(false);
+    expect(isKnownFxFrame(undefined)).toBe(false);
+    expect(isKnownFxFrame(42)).toBe(false);
+  });
+
+  it("leaves the six staged configs untouched (every sampled frame is valid)", () => {
+    for (const config of CONFIGS) {
+      expect(sanitizeFxEmitterConfig(config)).toBe(config);
+    }
+  });
+
+  it("rejects wrong-frame textures instead of drawing them", () => {
+    const badSingle = {
+      ...MUZZLE_EMITTER_CONFIG,
+      behaviors: [{ type: "textureSingle", config: { texture: "fx.nope.0" } }],
+    };
+    const cleanedSingle = sanitizeFxEmitterConfig(badSingle);
+    expect(cleanedSingle).not.toBe(badSingle);
+    expect(cleanedSingle.behaviors).toHaveLength(1);
+    expect(cleanedSingle.behaviors[0].type).toBe("textureSingle");
+    expect(
+      (cleanedSingle.behaviors[0].config as { texture?: unknown }).texture,
+    ).toBe("");
+    const badRandom = {
+      ...EXPLOSION_EMITTER_CONFIG,
+      behaviors: [
+        { type: "textureRandom", config: { textures: ["fx.flash.1", "fx.nope.0"] } },
+      ],
+    };
+    const cleanedRandom = sanitizeFxEmitterConfig(badRandom);
+    expect(
+      (cleanedRandom.behaviors[0].config as { textures?: unknown }).textures,
+    ).toEqual(["fx.flash.1"]);
+    const allBadRandom = {
+      ...EXPLOSION_EMITTER_CONFIG,
+      behaviors: [{ type: "textureRandom", config: { textures: ["nope"] } }],
+    };
+    const collapsed = sanitizeFxEmitterConfig(allBadRandom);
+    expect(collapsed.behaviors).toHaveLength(1);
+    expect(collapsed.behaviors[0].type).toBe("textureSingle");
+    expect(
+      (collapsed.behaviors[0].config as { texture?: unknown }).texture,
+    ).toBe("");
   });
 });

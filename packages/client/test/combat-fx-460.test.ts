@@ -86,7 +86,7 @@ describe("tracer team paint", () => {
     void frame;
   });
 
-  it("rifle tracers keep the full 9-draw life with width 2", () => {
+  it("rifle tracers keep the full 3-draw life with width 2", () => {
     const world = new World({ seed: 1 });
     world.addPlayer({ x: 100, y: floorY() });
     const details = fireWeapon(world, "rifle");

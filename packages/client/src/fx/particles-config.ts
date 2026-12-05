@@ -10,7 +10,7 @@
 // live particles worst-case, inside the 512 pooled cap, so fill rate
 // stays flat and the 1280x720 fps guardrail holds.
 
-import type { EmitterConfigV3 } from "pixi-v8-particles";
+import type { BehaviorEntry, EmitterConfigV3 } from "pixi-v8-particles";
 
 /**
  * Vendor atlas dot-names per effect family (tools/build-atlas.js
@@ -114,6 +114,93 @@ function packTexture(frame: string): { type: string; config: unknown } {
  *  manifest dot-names), so one config still paints all three bands. */
 function packTextureRandom(frames: readonly string[]): { type: string; config: unknown } {
   return { type: "textureRandom", config: { textures: [...frames] } };
+}
+
+/**
+ * Every valid particle-pack frame dot-name (flattened family runs).
+ * The single allowlist for emitter texture sampling: anything outside
+ * it is a wrong-frame reference, never real atlas art.
+ */
+const KNOWN_FX_FRAMES: ReadonlySet<string> = new Set(
+  (Object.values(FX_MANIFEST_FRAMES) as ReadonlyArray<readonly string[]>).flat(),
+);
+
+/**
+ * True when a texture key names a real particle-pack atlas frame
+ * (issue #472): one of the committed manifest family runs. Unknown,
+ * empty, or non-string keys are wrong-frame references and must never
+ * reach the GPU. Pure, never throws.
+ */
+export function isKnownFxFrame(key: unknown): boolean {
+  try {
+    return typeof key === "string" && key.length > 0 && KNOWN_FX_FRAMES.has(key);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitize one Pixi emitter config's texture behaviors (issue #472):
+ * every sampled atlas frame is verified against the committed family
+ * runs, and wrong-frame references are rejected instead of drawn. A
+ * bad `textureSingle` string collapses to `""` (the particle library
+ * maps blank to its 1px WHITE texture instead of firing a bogus URL
+ * through Texture.from); a `textureRandom` list drops its bad frames
+ * and collapses to a single blank texture when nothing valid remains.
+ * Real Texture objects pass through untouched. Returns a shallow clone
+ * with a fresh behaviors array (the staged configs stay shared); when
+ * every frame is already valid the input is returned unchanged. Pure:
+ * no DOM, no Pixi import, no clock, so unit-testable under node.
+ */
+export function sanitizeFxEmitterConfig(config: EmitterConfigV3): EmitterConfigV3 {
+  try {
+    const behaviors: BehaviorEntry[] = Array.isArray(config.behaviors)
+      ? config.behaviors
+      : [];
+    let dirty = false;
+    const next: BehaviorEntry[] = behaviors.map((entry) => {
+      if (entry === null || typeof entry !== "object") {
+        return entry;
+      }
+      if (entry.type === "textureSingle" && entry.config !== null && typeof entry.config === "object") {
+        const texture = (entry.config as { texture?: unknown }).texture;
+        if (typeof texture === "string" && !isKnownFxFrame(texture)) {
+          dirty = true;
+          return {
+            type: entry.type,
+            config: { ...(entry.config as Record<string, unknown>), texture: "" },
+          };
+        }
+        return entry;
+      }
+      if (entry.type === "textureRandom" && entry.config !== null && typeof entry.config === "object") {
+        const textures = (entry.config as { textures?: unknown }).textures;
+        if (Array.isArray(textures)) {
+          const kept = (textures as unknown[]).filter(
+            (frame) => typeof frame !== "string" || isKnownFxFrame(frame),
+          );
+          if (kept.length !== textures.length) {
+            dirty = true;
+            if (kept.length === 0) {
+              return { type: "textureSingle", config: { texture: "" } };
+            }
+            return {
+              type: entry.type,
+              config: { ...(entry.config as Record<string, unknown>), textures: kept },
+            };
+          }
+        }
+        return entry;
+      }
+      return entry;
+    });
+    if (!dirty) {
+      return config;
+    }
+    return { ...config, behaviors: next };
+  } catch {
+    return config;
+  }
 }
 
 /** Muzzle flash: one-shot bright burst at the barrel tip (`particle-pack` muzzle). */

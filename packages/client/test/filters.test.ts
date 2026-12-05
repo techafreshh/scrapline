@@ -23,6 +23,7 @@ import {
   paintGlowHaloPixi,
   paintShockwaveRing2D,
   paintShockwaveRingPixi,
+  postFilterPlan,
   shockwaveAlive,
   shockwaveAlphaAt,
   shockwaveRadiusAt,
@@ -283,5 +284,27 @@ describe("shockwave ring painters", () => {
     const stub = stubCtx();
     paintShockwaveRing2D(stub.ctx, 0, 0, 30, 2, 0);
     expect(stub.arcs).toHaveLength(0);
+  });
+});
+
+describe("post-filter plan (issue #472)", () => {
+  it("never assigns the stage or world layers a filter", () => {
+    for (const quality of ["high", "low"] as const) {
+      for (const glowReady of [true, false]) {
+        const plan = postFilterPlan(quality, glowReady);
+        expect(plan.stage).toBeNull();
+        expect(plan.world).toBeNull();
+      }
+    }
+  });
+
+  it("keeps the localized fx glow on high quality once loaded", () => {
+    expect(postFilterPlan("high", true).fx).toBe("glow");
+  });
+
+  it("clears the fx layer on low quality or before the chunk loads", () => {
+    expect(postFilterPlan("low", true).fx).toBeNull();
+    expect(postFilterPlan("low", false).fx).toBeNull();
+    expect(postFilterPlan("high", false).fx).toBeNull();
   });
 });

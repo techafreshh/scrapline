@@ -149,7 +149,7 @@ test("the visor slit and pauldron stripe read on every live card", () => {
 
 test("the walk cycle reads as four distinct frames", () => {
   const cells = sliceCells();
-  // Any two stride cards reposition ~10% of the ~2100px figure (whole
+  // Any two stride cards reposition ~10% of the ~2800px figure (whole
   // legs plus the torso bob), so the cycle reads instead of shimmering.
   const run = [cells[2], cells[3], cells[4], cells[5]];
   for (let a = 0; a < run.length; a += 1) {
@@ -161,6 +161,142 @@ test("the walk cycle reads as four distinct frames", () => {
   // The idle and jet pairs breathe too (same silhouette, shifted limbs).
   assert.ok(diffPx(cells[0], cells[1]) > 200, "idle pair differs");
   assert.ok(diffPx(cells[6], cells[7]) > 200, "jet pair differs");
+});
+
+/** Mean Rec.601 luminance of the opaque pixels (0-255). */
+function meanLuminance(cell) {
+  let opaque = 0;
+  let sum = 0;
+  for (let i = 0; i < cell.w * cell.h; i += 1) {
+    if (cell.rgba[i * 4 + 3] < 16) {
+      continue;
+    }
+    opaque += 1;
+    sum +=
+      0.2126 * cell.rgba[i * 4] +
+      0.7152 * cell.rgba[i * 4 + 1] +
+      0.0722 * cell.rgba[i * 4 + 2];
+  }
+  assert.ok(opaque > 0, "expected opaque pixels");
+  return sum / opaque;
+}
+
+/** Opaque bounding box of a card (logical px). */
+function bbox(cell) {
+  let minX = cell.w;
+  let maxX = -1;
+  let minY = cell.h;
+  let maxY = -1;
+  for (let y = 0; y < cell.h; y += 1) {
+    for (let x = 0; x < cell.w; x += 1) {
+      if (cell.rgba[(y * cell.w + x) * 4 + 3] < 16) {
+        continue;
+      }
+      if (x < minX) {
+        minX = x;
+      }
+      if (x > maxX) {
+        maxX = x;
+      }
+      if (y < minY) {
+        minY = y;
+      }
+      if (y > maxY) {
+        maxY = y;
+      }
+    }
+  }
+  return { w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+/** Kilima backdrop slate hexes, parsed from the renderer source of truth. */
+function kilimaBackdropHexes() {
+  const src = fs.readFileSync(
+    path.join(__dirname, "..", "packages", "client", "src", "view", "backdrop.ts"),
+    "utf8",
+  );
+  const block = src.split("const KILIMA_BACKDROP")[1].split(";")[0];
+  const hex = (name) => {
+    const m = block.match(new RegExp(`${name}:\\s*0x([0-9a-fA-F]+)`));
+    assert.ok(m?.[1] !== undefined, `expected ${name} in KILIMA_BACKDROP`);
+    return Number.parseInt(m[1], 16);
+  };
+  return { far: hex("farHex"), mid: hex("midHex") };
+}
+
+function luminanceOfHex(hex) {
+  return (
+    0.2126 * ((hex >> 16) & 255) + 0.7152 * ((hex >> 8) & 255) + 0.0722 * (hex & 255)
+  );
+}
+
+test("the idle card reads chunky, not thin (issue #473)", () => {
+  const cells = sliceCells();
+  const box = bbox(cells[0]);
+  // Chunky ME-08 shoulders: 47px wide at the same 96px height (the
+  // thin cut measured 39px), torso 24px with 7px limbs and 16px boots.
+  assert.ok(box.w >= 44, `idle silhouette spans ${box.w}px, expected >= 44`);
+  assert.ok(box.h >= 90 && box.h <= 100, `idle height ${box.h}px holds the card box`);
+  const { opaque } = census(cells[0]);
+  assert.ok(opaque >= 2400, `idle figure fills ${opaque}px, expected >= 2400`);
+});
+
+test("the kit holds mid-tone value and clears the contrast bars (issue #473)", () => {
+  const cells = sliceCells();
+  const keys = SOLDIER_PLAN.map((row) => row.key);
+  // Mid-tone plates (EDGE/MUTED-led): every live card averages in
+  // the upper-70s/low-80s, the downed card in the low-70s — clear of
+  // both the near-black first cut (~52) and the pale platform tops.
+  cells.forEach((cell, n) => {
+    const lum = meanLuminance(cell);
+    if (keys[n] === "soldier.dead") {
+      assert.ok(lum >= 65 && lum <= 95, `dead luminance ${lum.toFixed(1)} inside [65, 95]`);
+    } else {
+      assert.ok(lum >= 74 && lum <= 95, `${keys[n]} luminance ${lum.toFixed(1)} inside [74, 95]`);
+    }
+  });
+  // In-game bars: >= 25 clear of the platform tops behind the sprite
+  // (kilima solid/oneway tiles) and >= 18 clear of the dark slate
+  // backdrop (kilima far/mid ridges).
+  const idle = meanLuminance(cells[0]);
+  const tilesDir = path.join(
+    __dirname,
+    "..",
+    "packages",
+    "client",
+    "assets",
+    "atlas",
+    "tiles",
+  );
+  for (const tile of ["tile-kilima-solid.png", "tile-kilima-oneway.png"]) {
+    const raw = fs.readFileSync(path.join(tilesDir, tile));
+    const decoded = slicer.decodeImage(raw);
+    let opaque = 0;
+    let sum = 0;
+    for (let i = 0; i < decoded.w * decoded.h; i += 1) {
+      if (decoded.rgba[i * 4 + 3] < 16) {
+        continue;
+      }
+      opaque += 1;
+      sum +=
+        0.2126 * decoded.rgba[i * 4] +
+        0.7152 * decoded.rgba[i * 4 + 1] +
+        0.0722 * decoded.rgba[i * 4 + 2];
+    }
+    const tileLum = sum / opaque;
+    assert.ok(
+      Math.abs(idle - tileLum) >= 25,
+      `idle ${idle.toFixed(1)} vs ${tile} ${tileLum.toFixed(1)}: expected >= 25`,
+    );
+  }
+  const backdrop = kilimaBackdropHexes();
+  for (const [name, hex] of Object.entries(backdrop)) {
+    const backLum = luminanceOfHex(hex);
+    assert.ok(
+      Math.abs(idle - backLum) >= 18,
+      `idle ${idle.toFixed(1)} vs backdrop ${name} ${backLum.toFixed(1)}: expected >= 18`,
+    );
+  }
 });
 
 test("sliceSoldier emits the kit and merges the atlas pair", () => {

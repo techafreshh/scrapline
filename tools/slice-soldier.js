@@ -1,5 +1,5 @@
-// Soldier slicer driver (issues #461, #473, #478): the ME-08 act of the
-// slice-sheet pipeline. Turns the committed SH-06 soldier sheet in
+// Soldier slicer driver (issue #461): the ME-08 act of the slice-sheet
+// pipeline. Turns the committed procedurally-authored soldier sheet in
 // docs/ui-prompts/results/ into shippable 1x pixel-art PNG-8 soldier.*
 // cards plus manifest/atlas entries: key -> pitch -> downscale ->
 // quantise -> split -> emit. Every stage reuses the pure slice-sheet
@@ -7,18 +7,13 @@
 // the kit inherits the palette lock, the 6 MB budget gate, and the
 // dependency-free build; this file only owns the soldier split plan.
 //
-// The master is a lossless PNG (SH-06 re-pass of the SH-05 sheet,
-// same 11-cell contract), so unlike the JPEG result sheets there is
-// no compression fringe: the pipeline keys (identity on exact #FF00FF)
-// and skips the 1px alpha erode, which would only eat true art on a
-// fringe-free master. A JPEG master cannot serve here: the vendored
-// decoder mangles locally-written JPEGs and even a q100 JPEG of exact
-// grid art detects pitch 22 instead of 8, while true Flow exports
-// (SH-01, ME-08) carry no stable pitch at all — so the pitch-8 pin
-// below is satisfiable only by a pixel-exact master. Pitch is
-// measured, not assumed: the driver refuses unless detectPitch reports
-// exactly 8 (the sheet pitch), then asserts the downscaled sheet is
-// exactly 11x80 by 110 so cropCells splits one 80x110 card per frame.
+// The master is a lossless PNG (tools/gen-soldier-sheet.js), so unlike
+// the JPEG result sheets there is no compression fringe: the pipeline
+// keys (identity on exact #FF00FF) and skips the 1px alpha erode, which
+// would only eat true art on a fringe-free master. Pitch is measured,
+// not assumed: the driver refuses unless detectPitch reports exactly 8
+// (the generation pitch), then asserts the downscaled sheet is exactly
+// 11x80 by 110 so cropCells splits one 80x110 card per frame.
 //
 // Split rule: fixed grid, 11 columns in sheet order (idle-a, idle-b,
 // run-0..3, jet-a, jet-b, crouch, fall, dead) onto the in-match
@@ -45,17 +40,17 @@ const slicer = require("./slice-sheet.js");
 
 const ROOT = path.join(__dirname, "..");
 const RESULTS = path.join(ROOT, "docs", "ui-prompts", "results");
-const SHEET_FILE = "SH-06-v1.png";
+const SHEET_FILE = "SH-05-soldier-v1.png";
 const DEFAULT_ATLAS_DIR = path.join(ROOT, "packages", "client", "assets", "atlas");
 
-// Generation pitch (SH-06 sheet): measured, then pinned.
+// Generation pitch (tools/gen-soldier-sheet.js): measured, then pinned.
 const SOLDIER_PITCH = 8;
 // Fixed grid: 11 single-row cells, each one 80x110 Soldier card.
 const SOLDIER_COLS = 11;
 const CARD_W = 80;
 const CARD_H = 110;
 
-// Sheet order (SH-06 FRAMES, same order as the SH-05 spec) onto manifest keys and
+// Sheet order (tools/gen-soldier-sheet.js FRAMES) onto manifest keys and
 // staged files. Nine rows overwrite the vendor Soldier cards in place;
 // idle.1/jet.1 are new keys for the second idle/jet frames.
 const SOLDIER_PLAN = [

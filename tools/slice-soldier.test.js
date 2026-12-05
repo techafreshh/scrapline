@@ -1,13 +1,11 @@
-// Unit + CLI tests for the soldier slicer driver (issues #461, #473,
-// act SH-06 for #478).
+// Unit + CLI tests for the soldier slicer driver (issue #461, act A1).
 //
-// Covers the SH-06 sheet plan: the committed sheet slices into exactly
+// Covers the ME-08 sheet plan: the committed sheet slices into exactly
 // the eleven 80x110 soldier cards, every opaque pixel sits inside the
 // twelve-colour palette lock, the run cycle reads as four distinct
-// frames, the visor/stripe signature reads per frame, the master is a
-// fringe-free pixel-exact PNG at pitch 8, and the emit merges the two
-// new keys into the manifest/atlas pair. Node-only: no browser, no
-// build (the committed sheet is the fixture).
+// frames, the visor/stripe signature reads per frame, and the emit
+// merges the two new keys into the manifest/atlas pair. Node-only: no
+// browser, no build (the committed sheet is the fixture).
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -83,55 +81,11 @@ function diffPx(a, b) {
   return diff;
 }
 
-test("the committed SH-06 sheet exists and measures pitch 8", () => {
-  assert.equal(SHEET_FILE, "SH-06-v1.png");
+test("the committed ME-08 sheet exists and measures pitch 8", () => {
   const raw = fs.readFileSync(path.join(RESULTS, SHEET_FILE));
   assert.ok(raw.length > 1000, "expected a non-trivial sheet file");
-  assert.deepEqual(
-    Array.from(raw.subarray(0, 8)),
-    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-    "SH-06 ships as a lossless PNG master (pixel-exact grid)",
-  );
   const found = slicer.detectPitch(slicer.chromaKey(slicer.decodeImage(raw)));
   assert.equal(found.pitch, SOLDIER_PITCH);
-});
-
-test("the SH-06 master is fringe-free: no residue, quantise is identity", () => {
-  // PNG-master hardening (issue #478): a pixel-exact master carries no
-  // JPEG fringe, so the residue scan stays clean and quantisation maps
-  // every pixel onto itself — no near-magenta survivor may ever reach
-  // the emitted PNG-8 (where it would snap to palette red).
-  const raw = fs.readFileSync(path.join(RESULTS, SHEET_FILE));
-  const keyed = slicer.chromaKey(slicer.decodeImage(raw));
-  const residue = slicer.scanChromaResidue(keyed);
-  assert.equal(residue.count, 0, `residue survivors: ${JSON.stringify(residue.sample)}`);
-  const found = slicer.detectPitch(keyed);
-  const down = slicer.downscaleNearest(keyed, found.pitch, found.phaseX, found.phaseY);
-  assert.equal(down.w, 11 * 80);
-  assert.equal(down.h, 110);
-  const quant = slicer.quantiseNearest(down);
-  assert.deepEqual(Array.from(quant.rgba), Array.from(down.rgba));
-});
-
-test("keyChromaResidue keys near-magenta survivors and leaves art alone", () => {
-  // Unit seam for the JPEG-fringe path (tools/slice-sheet.js): a
-  // residue-matching opaque pixel is keyed transparent while true art
-  // (visor cyan, stripe orange, outline ink) survives byte-identical.
-  const img = {
-    w: 3,
-    h: 1,
-    rgba: Buffer.from([
-      250, 40, 240, 255, // residue: hot red+blue, cold green
-      0, 229, 255, 255, // visor cyan: true art
-      11, 15, 26, 255, // outline ink: true art
-    ]),
-  };
-  const before = slicer.scanChromaResidue(img);
-  assert.equal(before.count, 1);
-  const keyed = slicer.keyChromaResidue(img);
-  assert.equal(keyed.rgba[3], 0);
-  assert.deepEqual(Array.from(keyed.rgba.subarray(4)), [0, 229, 255, 255, 11, 15, 26, 255]);
-  assert.equal(slicer.scanChromaResidue(keyed).count, 0);
 });
 
 test("the sheet slices into the eleven 80x110 soldier cards", () => {

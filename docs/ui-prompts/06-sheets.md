@@ -143,16 +143,9 @@ Then crop the six cells with equal widths. If the model produced unequal widths,
 
 ---
 
-### SH-06 · Soldier sheet re-pass — the ME-08 kit in every pose (supersedes SH-05)
+### SH-05 · Soldier sheet — the ME-08 kit in every pose
 **Use:** the in-match soldier (`soldier.*` atlas family). One row, eleven 80×110 cells.
 **Lane:** `Cut-out` · 11×1 grid · 880×110 logical.
-**Master:** `docs/ui-prompts/results/SH-06-v1.png` (pixel-exact PNG: a JPEG of
-grid art cannot hold the pitch-8 pin the slicer measures, and the vendored
-decoder mangles locally-written JPEGs — see `tools/slice-soldier.js`).
-SH-05 (`SH-05-soldier-v1.png` + `tools/gen-soldier-sheet.js`) is retired.
-Same 11-cell contract and frame order as SH-05, re-passed for fidelity:
-chunkier mid-toned plates, full-width visor slit, welded pauldron stripe
-plus an orange waist band carrying across the torso, larger slung rifle.
 
 ```text
 Generate a specimen sheet, not a scene. Eleven pixel art game character frames in one row,

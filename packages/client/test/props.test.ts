@@ -22,7 +22,9 @@ import {
   PROP_CRACK_FRACTION,
   bounceSquashAt,
   bounceSquashScale,
+  isPickupPadQuad,
   isPropCracked,
+  pickupPadQuad,
   pickupPaintFor,
   pickupToneFor,
   pickupTonePaintFor,
@@ -481,5 +483,120 @@ describe("weapon pad upgrade cue (issue #420)", () => {
     const neutral = recordingCtx();
     paintPickup2D(neutral.ctx, 500, 300, 2, "health", undefined, true);
     expect(neutral.ctx.fillStyle).toBe("#22c55e");
+  });
+});
+
+describe("fixed pad quad guard (issue #474)", () => {
+  /** Pixi graphics recorder tracking rects plus circle radii. */
+  function pixiProbe(): {
+    graphics: {
+      rect(x: number, y: number, w: number, h: number): unknown;
+      fill(style: unknown): unknown;
+      circle(x: number, y: number, r: number): unknown;
+      moveTo(x: number, y: number): unknown;
+      lineTo(x: number, y: number): unknown;
+      stroke(style?: unknown): unknown;
+    };
+    rects: number[][];
+  } {
+    const rects: number[][] = [];
+    const noop = (): unknown => undefined;
+    return {
+      graphics: {
+        rect: (x: number, y: number, w: number, h: number): unknown => {
+          rects.push([x, y, w, h]);
+          return undefined;
+        },
+        fill: noop,
+        circle: noop,
+        moveTo: noop,
+        lineTo: noop,
+        stroke: noop,
+      },
+      rects,
+    };
+  }
+
+  it("fixes the logical pad box to 32x12 world at scale 1", () => {
+    expect(PICKUP_PAD_W).toBe(32);
+    expect(PICKUP_PAD_H).toBe(12);
+    expect(pickupPadQuad(1)).toEqual({ w: 32, h: 12 });
+    expect(pickupPadQuad(2)).toEqual({ w: 64, h: 24 });
+    expect(pickupPadQuad(0.5)).toEqual({ w: 16, h: 6 });
+  });
+
+  it("sanitizes corrupt scales back to 1 instead of collapsing pads", () => {
+    for (const bad of [NaN, undefined, null, 0, -1, -0.5, Infinity, -Infinity, "2" as unknown as number]) {
+      expect(pickupPadQuad(bad)).toEqual({ w: 32, h: 12 });
+    }
+  });
+
+  it("recognizes exactly the fixed quad and rejects neighbours", () => {
+    expect(isPickupPadQuad(32, 12, 1)).toBe(true);
+    expect(isPickupPadQuad(64, 24, 2)).toBe(true);
+    expect(isPickupPadQuad(33, 12, 1)).toBe(false);
+    expect(isPickupPadQuad(32, 13, 1)).toBe(false);
+    // A 120px-class blob never reads as a pad quad.
+    expect(isPickupPadQuad(120, 120, 1)).toBe(false);
+    expect(isPickupPadQuad(105, 105, 1)).toBe(false);
+  });
+
+  it("paints the identical base box on both backends for every pad variant", async () => {
+    const { paintPickup2D, paintPickupPixi } = await import(
+      "../src/view/props"
+    );
+    const kinds = ["weapon", "health", "grenades", "grenade", "bounce", "bogus", undefined, null];
+    const weapons = ["pistol", "smg", "rifle", "shotgun", "sniper", "rocket", "hornet", "bogus", undefined];
+    const details = [true, false, undefined];
+    const helds = ["pistol", "sniper", undefined, null, ""];
+    const seen = new Set<string>();
+    for (const kind of kinds) {
+      for (const weapon of weapons) {
+        for (const detail of details) {
+          for (const held of helds) {
+            const scale = 1.125;
+            const quad = pickupPadQuad(scale);
+            const { ctx, rects } = recordingCtx();
+            paintPickup2D(ctx, 500, 300, scale, kind, weapon, detail, held);
+            // The base box is the first painted rect on the 2D backend.
+            expect(rects[0]?.[2]).toBe(quad.w);
+            expect(rects[0]?.[3]).toBe(quad.h);
+            expect(isPickupPadQuad(rects[0]?.[2], rects[0]?.[3], scale)).toBe(true);
+            const probe = pixiProbe();
+            paintPickupPixi(probe.graphics, 500, 300, scale, kind, weapon, detail, held);
+            // ... and the first painted rect on the Pixi backend.
+            expect(probe.rects[0]?.[2]).toBe(quad.w);
+            expect(probe.rects[0]?.[3]).toBe(quad.h);
+            expect(isPickupPadQuad(probe.rects[0]?.[2], probe.rects[0]?.[3], scale)).toBe(true);
+            seen.add(`${rects[0]?.[2]}x${rects[0]?.[3]}`);
+          }
+        }
+      }
+    }
+    // One size across the whole matrix: every visible pad measures the same.
+    expect(seen.size).toBe(1);
+  });
+
+  it("keeps every pad inside the 5% width budget at 1280x720", () => {
+    // Backing-to-CSS factor is 1 once the backing fills the viewport
+    // (issue #459); the legacy 640x360 store upscales 2x.
+    for (const [scale, cssFactor] of [[1.125, 1], [1, 1], [0.5625, 2], [0.5, 2], [2, 1]] as const) {
+      const cssWidth = pickupPadQuad(scale).w * cssFactor;
+      expect(cssWidth / 1280).toBeLessThanOrEqual(0.05);
+    }
+  });
+
+  it("holds pad size across a collect/respawn cycle", async () => {
+    const { paintPickup2D } = await import("../src/view/props");
+    const scale = 1.125;
+    const before = recordingCtx();
+    paintPickup2D(before.ctx, 208, 304, scale, "weapon", "shotgun", true);
+    // Collect: the renderer skips inactive pads (no paint, no resize).
+    // Respawn: the pad paints again at the identical quad.
+    const after = recordingCtx();
+    paintPickup2D(after.ctx, 208, 304, scale, "weapon", "shotgun", true);
+    expect(after.rects[0]?.[2]).toBe(before.rects[0]?.[2]);
+    expect(after.rects[0]?.[3]).toBe(before.rects[0]?.[3]);
+    expect(isPickupPadQuad(after.rects[0]?.[2], after.rects[0]?.[3], scale)).toBe(true);
   });
 });

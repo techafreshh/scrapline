@@ -2855,10 +2855,19 @@ function paintFramePixi(
       prop.hp,
     );
   }
+  // Event flashes paint under the pads (issue #474): the opaque
+  // explode dot (up to 34 world px) plus its flare card would
+  // otherwise swallow a pad for ~10 draws and read as one weapon pad
+  // drawn as a giant orange disc. Tracers, sparks, bursts, particles,
+  // and shockwave rings stay above pads (thin/small/fading reads).
   // Silhouette icons ride the label winners at full detail; every
   // other pad keeps a compact silhouette (issue #420: identifiable
   // as a weapon with no label) and the upgrade tone reads the local
   // held weapon, so the colour cue paints on both backends.
+  for (const flash of flashes) {
+    graphics.circle(px(flash.x), py(flash.y), flashRadius(flash.kind, flash.ttl));
+    graphics.fill(flashColor(flash.kind));
+  }
   const iconIds = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
   const heldPixi = frame.players[0]?.weapon;
   for (const pickup of frame.pickups) {
@@ -2962,10 +2971,6 @@ function paintFramePixi(
       color: jetCoreHexFor(boost),
       alpha: Math.min(1, flame + Math.max(0, boost - 1) * 0.5),
     });
-  }
-  for (const flash of flashes) {
-    graphics.circle(px(flash.x), py(flash.y), flashRadius(flash.kind, flash.ttl));
-    graphics.fill(flashColor(flash.kind));
   }
   for (const tracer of tracers) {
     const color = tracer.color ?? 0xfde047;
@@ -4345,6 +4350,35 @@ function paintFrame2D(
   // badge card and the white pulse halo painted over the gun line
   // and pushed the filled blob to ~64px, so they are gone. The
   // padGlowAlpha probe still reads the pulse function, untouched.
+  // Event flashes paint under the pads (issue #474, mirrors the Pixi
+  // pass): the opaque explode dot plus its flare card would otherwise
+  // swallow a pad for ~10 draws and read as one weapon pad drawn as a
+  // giant orange disc.
+  for (const flash of flashes) {
+    const radius = flashRadius(flash.kind, flash.ttl);
+    ctx.fillStyle = flashCss(flash.kind);
+    ctx.beginPath();
+    ctx.arc(px(flash.x), py(flash.y), radius, 0, Math.PI * 2);
+    ctx.fill();
+    // Pack flash card over the vector dot (issue #425): flare on
+    // explosions, light on shots/bounces. Silent no-op pre-decode.
+    try {
+      ctx.save();
+      // Flash alpha rides ttl over the event-flash lifetime (flashes
+      // carry no `life` field, so tracerOpacity would read NaN).
+      ctx.globalAlpha = Math.max(0, Math.min(1, flash.ttl / FLASH_TTL));
+      paintCombatFxSprite(
+        ctx,
+        combatFxOverlayKey("flash", 0, flash.kind),
+        px(flash.x),
+        py(flash.y),
+        radius * 2.4,
+      );
+      ctx.restore();
+    } catch {
+      // Overlay best-effort only: the vector dot stays.
+    }
+  }
   const iconIds2D = pickupIconIds(frame, cam, canvasWidth, canvasHeight);
   const held2D = frame.players[0]?.weapon;
   for (const pickup of frame.pickups) {
@@ -4456,31 +4490,6 @@ function paintFrame2D(
       }
     }
     ctx.restore();
-  }
-  for (const flash of flashes) {
-    const radius = flashRadius(flash.kind, flash.ttl);
-    ctx.fillStyle = flashCss(flash.kind);
-    ctx.beginPath();
-    ctx.arc(px(flash.x), py(flash.y), radius, 0, Math.PI * 2);
-    ctx.fill();
-    // Pack flash card over the vector dot (issue #425): flare on
-    // explosions, light on shots/bounces. Silent no-op pre-decode.
-    try {
-      ctx.save();
-      // Flash alpha rides ttl over the event-flash lifetime (flashes
-      // carry no `life` field, so tracerOpacity would read NaN).
-      ctx.globalAlpha = Math.max(0, Math.min(1, flash.ttl / FLASH_TTL));
-      paintCombatFxSprite(
-        ctx,
-        combatFxOverlayKey("flash", 0, flash.kind),
-        px(flash.x),
-        py(flash.y),
-        radius * 2.4,
-      );
-      ctx.restore();
-    } catch {
-      // Overlay best-effort only: the vector dot stays.
-    }
   }
   let tracerSalt = 0;
   for (const tracer of tracers) {

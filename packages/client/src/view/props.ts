@@ -27,6 +27,35 @@ export const BOUNCE_SQUASH_PEAK_MS = BOUNCE_SQUASH_DURATION_MS / 2;
 export const PICKUP_PAD_W = 32;
 /** Pickup-pad base height in world px (slimmed from 16 with the width). */
 export const PICKUP_PAD_H = 12;
+/** Fixed logical pad quad in screen px for a render scale (issue
+ * #474): every pad instance — every kind, weapon, detail level,
+ * upgrade tone, and respawn state — paints exactly this base box, so
+ * a mid-match capture measures all pads within 2px and no pad exceeds
+ * the 5% width budget at 1280x720. Non-finite or non-positive scales
+ * fall back to 1 so a corrupt camera never collapses or blows up pads. */
+export interface PickupPadQuad {
+  w: number;
+  h: number;
+}
+export function pickupPadQuad(scale: unknown): PickupPadQuad {
+  const s =
+    typeof scale === "number" && Number.isFinite(scale) && scale > 0
+      ? scale
+      : 1;
+  return { w: PICKUP_PAD_W * s, h: PICKUP_PAD_H * s };
+}
+/** True when a drawn w/h quad equals the fixed logical pad quad for a
+ * scale (issue #474 guard): the painted base box must match
+ * pickupPadQuad exactly, so per-instance variance (kind, weapon,
+ * detail, tone, respawn) can never resize a pad. Pure. */
+export function isPickupPadQuad(
+  w: unknown,
+  h: unknown,
+  scale: unknown,
+): boolean {
+  const quad = pickupPadQuad(scale);
+  return Number(w) === quad.w && Number(h) === quad.h;
+}
 /** Icon plaque size in world px (centered on the pad). */
 export const PLAQUE_W = 18;
 /** Icon plaque height in world px. */
@@ -509,8 +538,7 @@ export function paintPickupPixi(
 ): void {
   const tone = pickupToneFor(kind, weapon, held);
   const pad = pickupTonePaintFor(kind, tone);
-  const padW = PICKUP_PAD_W * scale;
-  const padH = PICKUP_PAD_H * scale;
+  const { w: padW, h: padH } = pickupPadQuad(scale);
   const plaqueW = PLAQUE_W * scale;
   const plaqueH = PLAQUE_H * scale;
   // Floor pad: dark base, tone-lit edge strip, thin tone ring. The
@@ -580,8 +608,7 @@ export function paintPickup2D(
 ): void {
   const tone = pickupToneFor(kind, weapon, held);
   const pad = pickupTonePaintFor(kind, tone);
-  const padW = PICKUP_PAD_W * scale;
-  const padH = PICKUP_PAD_H * scale;
+  const { w: padW, h: padH } = pickupPadQuad(scale);
   const plaqueW = PLAQUE_W * scale;
   const plaqueH = PLAQUE_H * scale;
   // Floor pad (mirrors paintPickupPixi): no halo badge, stroke-only

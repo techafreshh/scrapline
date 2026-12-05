@@ -8,8 +8,8 @@
 // the existing teamCss families (bot cards) while the authored ME-08
 // soldier cards keep their hues, so mid-match screenshots keep >= 2
 // distinct hues across players.
-// Sprite source: the SH-05 soldier sheet (docs/ui-prompts/results/
-// SH-05-soldier-v1.png) via the atlas pipeline manifest
+// Sprite source: the SH-06 soldier sheet (docs/ui-prompts/results/
+// SH-06-v1.png) via the atlas pipeline manifest
 // (soldier.idle/.idle.1, soldier.run.0..soldier.run.3, soldier.jet/
 // .jet.1, soldier.crouch, soldier.fall, soldier.dead); the run cycle
 // resolves through ../render/soldier.ts so both modules name the same art.

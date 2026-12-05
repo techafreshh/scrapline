@@ -753,7 +753,7 @@ function main() {
   }
 
   // Soldier art phase (issue #461): slice the committed ME-08 sheet
-  // (SH-05, tools/slice-soldier.js) into the soldier.* cards, replacing
+  // (SH-06, tools/slice-soldier.js) into the soldier.* cards, replacing
   // the vendor Soldier bytes in place under the same keys, files, and
   // 80x110 boxes, plus the idle.1/jet.1 second frames. Runs after the
   // vendor phase so the replacements win; deterministic, so committed

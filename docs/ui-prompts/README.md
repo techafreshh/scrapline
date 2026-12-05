@@ -246,7 +246,7 @@ filed in [`results/`](./results/), named `<ID>-v1.jpg`.
 | Menu | `ME-01` … `ME-09` | `ME-02` is the wordmark — the one asset with lettering |
 | Screens | `SC-01` … `SC-11` | setup, settings, how-to, challenges, locker, end screen, loading, error |
 | Icons | `IC-01` … `IC-08` | weapons, pickups, 20 glyphs, challenges, cosmetics, rank, app icon |
-| Sheets | `SH-01`, `SH-02`, `SH-04`, `SH-05` | full chrome and HUD sheets, the state-strip pattern, plus the ME-08 soldier sheet |
+| Sheets | `SH-01`, `SH-02`, `SH-04`, `SH-06` | full chrome and HUD sheets, the state-strip pattern, plus the ME-08 soldier sheet |
 
 Five hand-run early files carry descriptive names instead of IDs — `SH-01a-chrome`,
 `IC-01-weapons`, `HU-01-hud`, `ME-01-menu`, `SC-07-end-screen`. They are alternates, not stale

@@ -1,0 +1,11 @@
+# SH-06 — soldier sprite sheet (issue #478). Prompt ID for the soldier
+# re-pass. Filed as docs/ui-prompts/results/SH-06-v1.jpg.
+#
+# Provenance: the Flow browser session tools/flow-batch/run.py needs is
+# unreachable from the build environment, so this prompt ID ran on the
+# FLUX.1-schnell image model (seed 807, 2048x256) with the same brief —
+# image-model art, never hand-drawn. The ME-08 reference design rides in
+# the prompt text below. Filing is a format transcode only (webp ->
+# JPEG quality 95, 4:4:4) plus a ground snap of the model's pink field
+# (within 60 of (251,1,130)) to exact #FF00FF; figure pixels untouched.
+Pixel-art video game sprite sheet: eleven soldier sprites in ONE single horizontal row left to right, evenly spaced with gaps, all in strict side-view profile facing right, feet aligned on one baseline, heads at one height. Flat solid uniform vivid magenta background RGB 255 0 255 on every pixel behind and between the soldiers, no shading, no vignette, no floor, no shadows, no texture. The same chunky salvage soldier eleven times: olive drab armor vest, steel-gray arm and leg plates, big shoulder pauldron with a bright orange stripe, helmet with a glowing cyan visor slit, compact gray jetpack on the back, dark rifle held across the chest. Left to right: 1 standing idle, 2 idle with heel raised, 3 running left leg forward, 4 running legs passing, 5 running right leg forward, 6 running knee high, 7 jet tuck knees up, 8 jet deep tuck, 9 low crouch, 10 falling legs straight down, 11 lying flat dead with dark visor. Chunky 32-bit pixel art, hard square pixels, thick dark outlines, flat cel shading. No text, no logos, no watermark, no borders.

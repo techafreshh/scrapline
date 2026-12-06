@@ -25,7 +25,10 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 PROMPTS = os.path.join(BASE, "prompts")
 MANIFEST = os.path.join(BASE, "manifest.tsv")
 LOG = os.path.join(BASE, "log3.txt")
-RESULTS = r"C:\Users\h\Desktop\rl python\skaiscrap\docs\ui-prompts\results"
+# Repo results dir (portable): <repo>/docs/ui-prompts/results. Was a hard-coded
+# Windows path to the author's checkout; the runner must file results where
+# the slicers read them regardless of which machine runs the batch.
+RESULTS = os.path.normpath(os.path.join(BASE, "..", "..", "docs", "ui-prompts", "results"))
 PROJECT = "https://flow.google.com/project/995dc0a2-d798-4488-a162-1decf2e85923"
 PORT = 8731
 

@@ -1,7 +1,7 @@
 // Soldier sprite swap: animated ME-08 poses with roster tints and arm aim.
 //
-// Source art: the procedurally-authored ME-08 sheet SH-05
-// (docs/ui-prompts/results/SH-05-soldier-v1.png, sliced by
+// Source art: the image-model ME-08 sheet SH-06
+// (docs/ui-prompts/results/SH-06-v1.jpg, sliced by
 // tools/slice-soldier.js): helmet with a cyan visor slit, pauldron with
 // a welded orange stripe, compact jetpack, slung rifle, hard 1px
 // outline. Runtime code never imports PNGs directly: every frame

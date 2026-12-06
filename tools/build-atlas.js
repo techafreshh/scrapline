@@ -227,7 +227,7 @@ function decodeSheetPng(buf, label) {
 }
 
 // Crop one cell out of a decoded sheet and encode it as an RGBA PNG.
-// `darken` multiplies RGB (backwalls pre-darken to 0.6); alpha passes
+// `darken` multiplies RGB (backwalls pre-darken to 0.65); alpha passes
 // through untouched so platform silhouettes keep their cutouts.
 function cropCellPng(sheet, crop, darken) {
   if (!Number.isInteger(crop.x) || !Number.isInteger(crop.y) ||
@@ -401,20 +401,21 @@ const ATLAS_ALLOWLIST = [
   // flat interior fill; bounce cells are horizontal band/deck motifs
   // (never the diagonal slope/corner pieces), so a `^` run reads as
   // one continuous horizontal strip. Backwalls reuse the theme solid
-  // cell pre-darkened to 60% (the BACKWALL_BRIGHTNESS contract) for
-  // the behind-playfield read.
+  // cell pre-darkened to 65% (the BACKWALL_BRIGHTNESS contract) for
+  // the behind-playfield read (issue #480: 60% left the kilima
+  // backwall 1 short of the 25 platform bar against the SH-06 kit).
   { name: "tile.kilima.solid", from: PIXEL_SHEET, crop: { x: 18, y: 0, w: 18, h: 18 }, to: "tiles/tile-kilima-solid.png" },
   { name: "tile.kilima.oneway", from: PIXEL_SHEET, crop: { x: 54, y: 18, w: 18, h: 18 }, to: "tiles/tile-kilima-oneway.png" },
   { name: "tile.kilima.bounce", from: PIXEL_SHEET, crop: { x: 162, y: 36, w: 18, h: 18 }, to: "tiles/tile-kilima-bounce.png" },
-  { name: "tile.kilima.backwall", from: PIXEL_SHEET, crop: { x: 18, y: 0, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-kilima-backwall.png" },
+  { name: "tile.kilima.backwall", from: PIXEL_SHEET, crop: { x: 18, y: 0, w: 18, h: 18 }, darken: 0.65, to: "tiles/tile-kilima-backwall.png" },
   { name: "tile.dune.solid", from: PIXEL_SHEET, crop: { x: 162, y: 0, w: 18, h: 18 }, to: "tiles/tile-dune-solid.png" },
   { name: "tile.dune.oneway", from: PIXEL_SHEET, crop: { x: 144, y: 18, w: 18, h: 18 }, to: "tiles/tile-dune-oneway.png" },
   { name: "tile.dune.bounce", from: PIXEL_SHEET, crop: { x: 180, y: 0, w: 18, h: 18 }, to: "tiles/tile-dune-bounce.png" },
-  { name: "tile.dune.backwall", from: PIXEL_SHEET, crop: { x: 162, y: 0, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-dune-backwall.png" },
+  { name: "tile.dune.backwall", from: PIXEL_SHEET, crop: { x: 162, y: 0, w: 18, h: 18 }, darken: 0.65, to: "tiles/tile-dune-backwall.png" },
   { name: "tile.frostbite.solid", from: INDUSTRIAL_SHEET, crop: { x: 0, y: 36, w: 18, h: 18 }, to: "tiles/tile-frostbite-solid.png" },
   { name: "tile.frostbite.oneway", from: INDUSTRIAL_SHEET, crop: { x: 144, y: 108, w: 18, h: 18 }, to: "tiles/tile-frostbite-oneway.png" },
   { name: "tile.frostbite.bounce", from: INDUSTRIAL_SHEET, crop: { x: 162, y: 90, w: 18, h: 18 }, to: "tiles/tile-frostbite-bounce.png" },
-  { name: "tile.frostbite.backwall", from: INDUSTRIAL_SHEET, crop: { x: 0, y: 36, w: 18, h: 18 }, darken: 0.6, to: "tiles/tile-frostbite-backwall.png" },
+  { name: "tile.frostbite.backwall", from: INDUSTRIAL_SHEET, crop: { x: 0, y: 36, w: 18, h: 18 }, darken: 0.65, to: "tiles/tile-frostbite-backwall.png" },
   // Particles: smoke/muzzle/spark/fire runs plus one flame head, plus
   // the issue #269 flash/trail/sparkle runs (explosion flash,
   // jet exhaust trail, pickup sparkle) from the same particle-pack

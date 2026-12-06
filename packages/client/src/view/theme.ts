@@ -3,7 +3,8 @@
 // neutral gray, dune is warm (r-b > 5), frostbite is cool (b-r > 10).
 // Each highlight is lightened by ~40 per channel so the top-row
 // luminance probe (highlight - body >= 15) always passes; each backwall
-// is the base at 60% brightness.
+// is the base at 65% brightness (issue #480: 60% put the kilima
+// backwall file 1 short of the 25 platform bar against the SH-06 kit).
 
 /** Arena theme names in menu order. */
 export const THEME_NAMES = ["kilima", "dune", "frostbite"] as const;
@@ -31,7 +32,7 @@ export interface TileTheme {
   depth: string;
   /** Depth tint as Pixi hex. */
   depthHex: number;
-  /** Backwall quad (base at 60% brightness, drawn behind solids). */
+  /** Backwall quad (base at 65% brightness, drawn behind solids). */
   backwall: string;
   /** Backwall quad as Pixi hex. */
   backwallHex: number;
@@ -74,8 +75,8 @@ const KILIMA: TileTheme = {
   edgeHex: 0x3f3f3f,
   depth: "#4a4a4a",
   depthHex: 0x4a4a4a,
-  backwall: "#3c3c3c",
-  backwallHex: 0x3c3c3c,
+  backwall: "#414141",
+  backwallHex: 0x414141,
   oneWay: "#a8a29e",
   oneWayHex: 0xa8a29e,
   bounce: "#eab308",
@@ -102,8 +103,8 @@ const DUNE: TileTheme = {
   edgeHex: 0x6e4f30,
   depth: "#7d5c38",
   depthHex: 0x7d5c38,
-  backwall: "#654a30",
-  backwallHex: 0x654a30,
+  backwall: "#6d5033",
+  backwallHex: 0x6d5033,
   oneWay: "#d6ab7f",
   oneWayHex: 0xd6ab7f,
   bounce: "#f59e0b",
@@ -130,8 +131,8 @@ const FROSTBITE: TileTheme = {
   edgeHex: 0x2f4e6e,
   depth: "#3a5c82",
   depthHex: 0x3a5c82,
-  backwall: "#304a65",
-  backwallHex: 0x304a65,
+  backwall: "#33506d",
+  backwallHex: 0x33506d,
   oneWay: "#8ab5d6",
   oneWayHex: 0x8ab5d6,
   bounce: "#22d3ee",

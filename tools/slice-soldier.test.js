@@ -209,19 +209,29 @@ function bbox(cell) {
   return { w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
-/** Kilima backdrop slate hexes, parsed from the renderer source of truth. */
-function kilimaBackdropHexes() {
+/** Backdrop ridge hexes per theme, parsed from the renderer source of truth. */
+function backdropRidgeHexes() {
   const src = fs.readFileSync(
     path.join(__dirname, "..", "packages", "client", "src", "view", "backdrop.ts"),
     "utf8",
   );
-  const block = src.split("const KILIMA_BACKDROP")[1].split(";")[0];
-  const hex = (name) => {
-    const m = block.match(new RegExp(`${name}:\\s*0x([0-9a-fA-F]+)`));
-    assert.ok(m?.[1] !== undefined, `expected ${name} in KILIMA_BACKDROP`);
-    return Number.parseInt(m[1], 16);
-  };
-  return { far: hex("farHex"), mid: hex("midHex") };
+  const themes = ["KILIMA", "DUNE", "FROSTBITE"];
+  const out = {};
+  for (const theme of themes) {
+    const block = src.split(`const ${theme}_BACKDROP`)[1].split(";")[0];
+    const hex = (name) => {
+      const m = block.match(new RegExp(`${name}:\\s*0x([0-9a-fA-F]+)`));
+      assert.ok(m?.[1] !== undefined, `expected ${name} in ${theme}_BACKDROP`);
+      return Number.parseInt(m[1], 16);
+    };
+    out[theme.toLowerCase()] = { far: hex("farHex"), mid: hex("midHex") };
+  }
+  return out;
+}
+
+/** Kilima backdrop slate hexes, parsed from the renderer source of truth. */
+function kilimaBackdropHexes() {
+  return backdropRidgeHexes().kilima;
 }
 
 function luminanceOfHex(hex) {
@@ -341,6 +351,24 @@ test("the backwall tiles clear the new-kit idle by the platform bar (issue #480)
       Math.abs(tileLum - NEW_KIT_IDLE_LUM) >= 25,
       `${tile} ${tileLum.toFixed(1)} vs new-kit idle ${NEW_KIT_IDLE_LUM.toFixed(1)}: expected >= 25`,
     );
+  }
+});
+
+test("the far ridges clear the new-kit idle by the ridge bar (issue #481)", () => {
+  // Distant-ridge bar is 8 (the play-layer 25 bar is for tiles/backwalls):
+  // every theme's far+mid ridge must clear the incoming SH-06 idle
+  // (NEW_KIT_IDLE_LUM) by 8 Rec.709 so the figure holds against the far
+  // backdrop in dark scenes. Hexes come from the backdrop.ts source of
+  // truth, never hardcoded.
+  const ridges = backdropRidgeHexes();
+  for (const [theme, hexes] of Object.entries(ridges)) {
+    for (const [ridge, hex] of Object.entries(hexes)) {
+      const backLum = luminanceOfHex(hex);
+      assert.ok(
+        Math.abs(backLum - NEW_KIT_IDLE_LUM) >= 8,
+        `idle ${NEW_KIT_IDLE_LUM.toFixed(1)} vs backdrop ${theme}-${ridge} ${backLum.toFixed(1)}: expected >= 8`,
+      );
+    }
   }
 });
 

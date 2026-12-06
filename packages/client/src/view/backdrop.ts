@@ -61,8 +61,8 @@ export interface BackdropPalette {
 /** kilima: slate far/mid under a pale haze. */
 const KILIMA_BACKDROP: BackdropPalette = {
   name: "kilima",
-  farHex: 0x2e3842,
-  farCss: "#2e3842",
+  farHex: 0x323e4c,
+  farCss: "#323e4c",
   midHex: 0x1e262e,
   midCss: "#1e262e",
   hazeHex: 0x8a9aa8,

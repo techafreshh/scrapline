@@ -1,0 +1,7 @@
+Pixel art game soldier sprite sheet, nine poses in a strict grid of three columns by three rows on a flat solid #FF00FF background. Generate a specimen sheet, not a scene: each pose centred in its own 128 by 160 pixel cell, fully inside the cell, equal cell sizes, no overlaps, no labels.
+
+The soldier is chunky and mid-toned, side-on facing right, built from plates: dark steel body armour #2a3550 with olive-khaki accents, a rounded helmet in #4a5a7f with a glowing cyan #00E5FF visor slit, a bold orange #FF6B35 armour strap running diagonally across the chest and over one shoulder, a compact jetpack on the back with two visible vents, heavy boots, gloved hands. He holds a compact rifle across the body. One-pixel #0b0f1a outline around the whole silhouette, 1-bit dither shading, hard edges, no gradients.
+
+Poses in reading order. Row one: standing idle with the rifle low; the same idle one pixel different for the breathing loop; running with the lead leg forward. Row two: running with legs crossing; running with the trailing leg extended; running with the rifle raised. Row three: jetpacking with legs tucked and the rifle up; crouched with the rifle braced; dead, lying on the ground.
+
+Each logical pixel is a crisp 4-pixel square block. Palette locked to #0b0f1a #16213a #2a3550 #4a5a7f #00E5FF #a5f3fc #FF6B35 #eab308 #a3e635 #ef4444 #e8ecf4 #8a94a8 only. No blur, no gradients, no text.

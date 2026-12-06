@@ -1,4 +1,4 @@
-// Backwall de-noise (issue #421): the palette stays at 60% for the
+// Backwall de-noise (issue #421): the palette stays at 65% for the
 // theme tests while the painted quad dims once more and the vendor
 // pattern fades, so solids read in front.
 import { describe, expect, it } from "vitest";

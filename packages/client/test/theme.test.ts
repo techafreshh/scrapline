@@ -1,5 +1,5 @@
 // Per-theme palette contract: neutral kilima, warm dune, cool frostbite,
-// highlight luminance lift >=15, and 60% backwall brightness.
+// highlight luminance lift >=15, and 65% backwall brightness.
 import { describe, expect, it } from "vitest";
 import {
   THEMES,
@@ -35,16 +35,16 @@ describe("tile themes", () => {
     }
   });
 
-  it("renders backwalls at 60% brightness", () => {
+  it("renders backwalls at 65% brightness", () => {
     for (const theme of Object.values(THEMES)) {
       const base = hexToRgb(theme.baseHex);
       const back = hexToRgb(theme.backwallHex);
-      expect(back.r).toBeGreaterThanOrEqual(Math.round(base.r * 0.6) - 2);
-      expect(back.r).toBeLessThanOrEqual(Math.round(base.r * 0.6) + 2);
-      expect(back.g).toBeGreaterThanOrEqual(Math.round(base.g * 0.6) - 2);
-      expect(back.g).toBeLessThanOrEqual(Math.round(base.g * 0.6) + 2);
-      expect(back.b).toBeGreaterThanOrEqual(Math.round(base.b * 0.6) - 2);
-      expect(back.b).toBeLessThanOrEqual(Math.round(base.b * 0.6) + 2);
+      expect(back.r).toBeGreaterThanOrEqual(Math.round(base.r * 0.65) - 2);
+      expect(back.r).toBeLessThanOrEqual(Math.round(base.r * 0.65) + 2);
+      expect(back.g).toBeGreaterThanOrEqual(Math.round(base.g * 0.65) - 2);
+      expect(back.g).toBeLessThanOrEqual(Math.round(base.g * 0.65) + 2);
+      expect(back.b).toBeGreaterThanOrEqual(Math.round(base.b * 0.65) - 2);
+      expect(back.b).toBeLessThanOrEqual(Math.round(base.b * 0.65) + 2);
     }
   });
 

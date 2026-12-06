@@ -299,6 +299,51 @@ test("the kit holds mid-tone value and clears the contrast bars (issue #473)", (
   }
 });
 
+// New-kit idle reference for the backwall bar (issue #480): the SH-06
+// image-model idle measured 49.2 Rec.709 over opaque pixels as wired on
+// the #478 attempt branch. The in-tree SH-05 idle is the legacy kit
+// #478 replaces, so the backwall bar pins the incoming kit value — not
+// the live sliceCells idle — and every theme backwall must clear it by
+// the same 25 platform bar the solid/oneway tiles hold above.
+const NEW_KIT_IDLE_LUM = 49.2;
+
+test("the backwall tiles clear the new-kit idle by the platform bar (issue #480)", () => {
+  const tilesDir = path.join(
+    __dirname,
+    "..",
+    "packages",
+    "client",
+    "assets",
+    "atlas",
+    "tiles",
+  );
+  for (const tile of [
+    "tile-kilima-backwall.png",
+    "tile-dune-backwall.png",
+    "tile-frostbite-backwall.png",
+  ]) {
+    const raw = fs.readFileSync(path.join(tilesDir, tile));
+    const decoded = slicer.decodeImage(raw);
+    let opaque = 0;
+    let sum = 0;
+    for (let i = 0; i < decoded.w * decoded.h; i += 1) {
+      if (decoded.rgba[i * 4 + 3] < 16) {
+        continue;
+      }
+      opaque += 1;
+      sum +=
+        0.2126 * decoded.rgba[i * 4] +
+        0.7152 * decoded.rgba[i * 4 + 1] +
+        0.0722 * decoded.rgba[i * 4 + 2];
+    }
+    const tileLum = sum / opaque;
+    assert.ok(
+      Math.abs(tileLum - NEW_KIT_IDLE_LUM) >= 25,
+      `${tile} ${tileLum.toFixed(1)} vs new-kit idle ${NEW_KIT_IDLE_LUM.toFixed(1)}: expected >= 25`,
+    );
+  }
+});
+
 test("sliceSoldier emits the kit and merges the atlas pair", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "slice-soldier-"));
   fs.mkdirSync(path.join(tmp, "characters"), { recursive: true });

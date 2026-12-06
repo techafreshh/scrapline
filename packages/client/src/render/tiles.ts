@@ -8,7 +8,7 @@
 // fails on a missing frame instead of shipping a broken tile. Pack tiles
 // land 1:1 over the ASCII core at 32px per cell; one-way platforms and
 // bounce pads keep distinct cells (never the solid cell); backwall cells
-// reuse the theme solid art pre-darkened to 60% behind the playfield.
+// reuse the theme solid art pre-darkened to 65% behind the playfield.
 //
 // DOM/Pixi-free: every helper takes plain numbers and strings, so the
 // module stays unit-testable under node like render/soldier.ts. Image
@@ -33,7 +33,7 @@ export const TILE_DRAW_SIZE = TILE_SIZE;
 /** Vendor sheet cell in px (both packed sheets share the 18px grid). */
 export const TILE_SOURCE_SIZE = 18;
 /** Backwall darkening factor (matches view/tiles BACKWALL_BRIGHTNESS). */
-export const TILE_BACKWALL_DARKEN = 0.6;
+export const TILE_BACKWALL_DARKEN = 0.65;
 
 /** Arena theme names carrying a tileset (menu order). */
 export const TILE_THEMES = ["kilima", "dune", "frostbite"] as const;

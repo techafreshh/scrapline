@@ -530,7 +530,10 @@ function familyOf(name) {
   if (name.startsWith("ui.")) {
     return { dir: "ui", json: "ui.json" };
   }
-  fail(`atlas allowlist name ${name} matches no family (characters/tile/fx/decor/prop/pad/ui).`);
+  if (name.startsWith("backdrop.")) {
+    return { dir: "backdrop", json: "backdrop.json" };
+  }
+  fail(`atlas allowlist name ${name} matches no family (characters/tile/fx/decor/prop/pad/ui/backdrop).`);
 }
 
 // Decoded-sheet cache for cropped entries: one decode per vendor sheet
@@ -559,9 +562,9 @@ const SRC_CLIENT = path.join(ROOT, "packages", "client", "src");
 // property access (fx.muzzle, soldier.style) and prose (theme tile) also
 // match a raw dot pattern but are not frame names, so only a quoted
 // dotted token counts as a manifest reference.
-const REF_PATTERN = /["'`](soldier|adventurer|zombie|female|player|tile|fx|decor|prop|pad)\.[A-Za-z0-9_.-]+["'`]/g;
+const REF_PATTERN = /["'`](soldier|adventurer|zombie|female|player|tile|fx|decor|prop|pad|backdrop)\.[A-Za-z0-9_.-]+["'`]/g;
 
-// Every quoted soldier./tile./fx. token under packages/client/src.
+// Every quoted soldier./tile./fx./backdrop. token under packages/client/src.
 function collectRendererRefs(dir) {
   const refs = [];
   const walk = (current) => {
@@ -778,6 +781,19 @@ function main() {
     fail(err && err.message ? err.message : String(err));
   }
 
+  // Backdrop plate phase (issue #488): procedural five-layer plates
+  // per theme (sky/clouds/far/mid/foreground) as atlas frames with
+  // manifest entries. Runs after the vendor phase so the family map
+  // merges cleanly; deterministic, so committed bytes equal rebuilt
+  // bytes; failures name slice-backdrop, never this.
+  try {
+    const { sliceBackdrop } = require("./slice-backdrop.js");
+    const backdropWritten = sliceBackdrop(ATLAS_SRC);
+    console.log(`build-atlas: backdrop kit -> ${backdropWritten.length} backdrop frames`);
+  } catch (err) {
+    fail(err && err.message ? err.message : String(err));
+  }
+
   // The file-merging slice phases above (chrome aliases, soldier
   // idle.1/jet.1) land keys the vendor phase never saw, so reload the
   // manifest file before validating: the in-memory index alone would
@@ -792,9 +808,9 @@ function main() {
   }
 
   // Renderer-reference validation: every quoted
-  // soldier./adventurer./zombie./female./player./tile./fx. token in
-  // runtime sources must resolve to a manifest key, so later sprite
-  // swaps paint only frames the atlas actually ships.
+  // soldier./adventurer./zombie./female./player./tile./fx./backdrop.
+  // token in runtime sources must resolve to a manifest key, so later
+  // sprite swaps paint only frames the atlas actually ships.
   const refs = collectRendererRefs(SRC_CLIENT);
   const missing = findMissingRefs(refs, manifest);
   if (missing.length > 0) {

@@ -201,14 +201,26 @@ declare global {
       lightsRespected: boolean;
       /** True when the sky band covers the full canvas. */
       skyCoversViewport: boolean;
-      /** Far parallax screen offset in backing-store px (0.2x). */
+      /** Sky parallax screen offset in backing-store px (0.0x, anchored). */
+      backdropSkyX?: number;
+      /** Cloud parallax screen offset in backing-store px (0.05x). */
+      backdropCloudX?: number;
+      /** Far parallax screen offset in backing-store px (0.15x). */
       backdropFarX?: number;
-      /** Mid parallax screen offset in backing-store px (0.5x). */
+      /** Mid parallax screen offset in backing-store px (0.35x). */
       backdropMidX?: number;
-      /** Far parallax factor (0.2). */
+      /** Foreground parallax screen offset in backing-store px (0.7x). */
+      backdropForeX?: number;
+      /** Sky parallax factor (0.0). */
+      backdropSkyFactor?: number;
+      /** Cloud parallax factor (0.05). */
+      backdropCloudFactor?: number;
+      /** Far parallax factor (0.15). */
       backdropFarFactor?: number;
-      /** Mid parallax factor (0.5). */
+      /** Mid parallax factor (0.35). */
       backdropMidFactor?: number;
+      /** Foreground parallax factor (0.7). */
+      backdropForeFactor?: number;
       /** Declared parallax layer ids for the active theme (probe list). */
       backdropLayers?: string[];
       /** Particle-pack emitter totals (issue #269, additive). */
@@ -412,14 +424,26 @@ declare global {
       ambientTheme?: string;
       /** Live bird noses in backing-store px (mid-band crossing probe). */
       ambientBirds?: { x: number; y: number }[];
-      /** Far parallax screen offset in backing-store px (0.2x). */
+      /** Sky parallax screen offset in backing-store px (0.0x, anchored). */
+      backdropSkyX?: number;
+      /** Cloud parallax screen offset in backing-store px (0.05x). */
+      backdropCloudX?: number;
+      /** Far parallax screen offset in backing-store px (0.15x). */
       backdropFarX?: number;
-      /** Mid parallax screen offset in backing-store px (0.5x). */
+      /** Mid parallax screen offset in backing-store px (0.35x). */
       backdropMidX?: number;
-      /** Far parallax factor (0.2). */
+      /** Foreground parallax screen offset in backing-store px (0.7x). */
+      backdropForeX?: number;
+      /** Sky parallax factor (0.0). */
+      backdropSkyFactor?: number;
+      /** Cloud parallax factor (0.05). */
+      backdropCloudFactor?: number;
+      /** Far parallax factor (0.15). */
       backdropFarFactor?: number;
-      /** Mid parallax factor (0.5). */
+      /** Mid parallax factor (0.35). */
       backdropMidFactor?: number;
+      /** Foreground parallax factor (0.7). */
+      backdropForeFactor?: number;
       /** Declared parallax layer ids for the active theme (probe list). */
       backdropLayers?: string[];
     };

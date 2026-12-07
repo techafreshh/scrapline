@@ -252,15 +252,21 @@ export function themeFor(name: unknown): TileTheme {
 }
 
 /**
- * Declared parallax backdrop layer ids per theme (probe-visible contract).
- * kilima renders dusk savanna (sun disc, acacias, birds); dune renders
- * golden-hour desert (dune ridges, chimneys); frostbite renders polar
- * night (aurora, antennas, snow). No theme ever contains `city`.
+ * Declared parallax backdrop layer ids per theme (probe-visible contract,
+ * issue #488): five depth layers per theme — sky (0.0), cloud bank
+ * (0.05), far ridge (0.15), mid ridge (0.35), foreground silhouettes
+ * (0.7). The sky/cloud ids are shared across themes; the ridge and
+ * foreground ids stay theme-distinct (savanna vs refinery vs gantry)
+ * so the cohesion foreign-layer gate still rejects cross-theme sets.
+ * Ornaments (sun disc, acacias, chimneys, aurora, antennas, birds, snow)
+ * paint inside their canonical layer, never as extra ids. Haze is a
+ * 1-2px dither band at each ridge base, not a layer id. No theme ever
+ * contains `city`.
  */
 export const THEME_BACKDROP_LAYERS: Record<ThemeName, readonly string[]> = {
-  kilima: ["sky", "sun-disc", "far-savanna", "acacia", "haze", "birds"],
-  dune: ["sky", "dune-ridge", "chimney", "haze"],
-  frostbite: ["sky", "aurora", "far-ridge", "antenna", "snow", "haze"],
+  kilima: ["sky", "cloud-bank", "far-savanna", "mid-savanna", "foreground-acacia"],
+  dune: ["sky", "cloud-bank", "dune-far", "dune-mid", "foreground-refinery"],
+  frostbite: ["sky", "cloud-bank", "far-ridge", "mid-ridge", "foreground-gantry"],
 };
 
 /**

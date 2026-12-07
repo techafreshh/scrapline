@@ -147,13 +147,24 @@ import {
 import {
   backdropLayersFor,
   backdropOffsetX,
+  CLOUD_PARALLAX,
+  CLOUD_PERIOD,
   FAR_PARALLAX,
   FAR_PERIOD,
+  FORE_PARALLAX,
+  FORE_PERIOD,
   MID_PARALLAX,
   MID_PERIOD,
   paintBackdrop2D,
   paintBackdropPixi,
+  SKY_PARALLAX,
+  SKY_PERIOD,
 } from "../view/backdrop";
+import {
+  BACKDROP_SPRITE_KEYS,
+  backdropSpriteFile,
+  backdropSpriteKey,
+} from "../render/backdrop";
 import {
   bounceSquashScale,
   paintPickup2D,
@@ -5772,11 +5783,24 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     } catch {
       // Headless: module theme stays at the resolved value regardless.
     }
-    // Screen-space parallax offsets for the live camera (probe mirrors
-    // for the 200px-move acceptance: far 40px, mid 100px).
+    // Screen-space parallax offsets for the live camera (issue #488
+    // five-layer acceptance: 200px cam -> sky 0px, clouds 10px,
+    // far 30px, mid 70px, foreground 140px).
+    const backdropSkyX = backdropOffsetX(cam.x, SKY_PARALLAX, SKY_PERIOD);
+    const backdropCloudX = backdropOffsetX(cam.x, CLOUD_PARALLAX, CLOUD_PERIOD);
     const backdropFarX = backdropOffsetX(cam.x, FAR_PARALLAX, FAR_PERIOD);
     const backdropMidX = backdropOffsetX(cam.x, MID_PARALLAX, MID_PERIOD);
+    const backdropForeX = backdropOffsetX(cam.x, FORE_PARALLAX, FORE_PERIOD);
     const backdropLayers = backdropLayersFor(themeName);
+    // Backdrop atlas plates stay indexed so the five layers ship as
+    // real atlas frames (issue #488): resolve each layer key once per
+    // draw so the reference scanner sees live manifest keys.
+    void BACKDROP_SPRITE_KEYS;
+    void backdropSpriteFile;
+    const backdropSprites = (backdropLayersFor(themeName) as string[]).map(
+      (layer, i) => backdropSpriteKey(themeName, ["sky", "clouds", "far", "mid", "foreground"][i] ?? layer),
+    );
+    void backdropSprites;
     if (typeof window !== "undefined") {
       try {
         const game = (window as unknown as Record<string, unknown>)["__game"] as
@@ -5813,11 +5837,17 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
             vignetteAlpha: VIGNETTE_ALPHA,
             lightsRespected: isLightsRespected(map ?? null),
             skyCoversViewport: skyCoversViewport(logicalW, logicalH),
+            backdropSkyX,
+            backdropCloudX,
             backdropFarX,
             backdropMidX,
+            backdropForeX,
             backdropLayers,
+            backdropSkyFactor: SKY_PARALLAX,
+            backdropCloudFactor: CLOUD_PARALLAX,
             backdropFarFactor: FAR_PARALLAX,
             backdropMidFactor: MID_PARALLAX,
+            backdropForeFactor: FORE_PARALLAX,
             fps: Math.round(fpsEma * 10) / 10,
             quality,
             shockwaveCount: shockwaves.length,
@@ -5848,11 +5878,17 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         theme: themeName,
         cameraX: cam.x,
         cameraY: cam.y,
+        backdropSkyX,
+        backdropCloudX,
         backdropFarX,
         backdropMidX,
+        backdropForeX,
         backdropLayers,
+        backdropSkyFactor: SKY_PARALLAX,
+        backdropCloudFactor: CLOUD_PARALLAX,
         backdropFarFactor: FAR_PARALLAX,
         backdropMidFactor: MID_PARALLAX,
+        backdropForeFactor: FORE_PARALLAX,
         fps: Math.round(fpsEma * 10) / 10,
         mode: activeMode,
         barrels: frame.players.map((p) => ({

@@ -25,15 +25,16 @@ function assert(condition, message) {
 
 /**
  * Declared parallax backdrop layer ids per theme (probe-visible
- * contract). kilima renders dusk savanna (sun disc, acacias, birds);
- * dune renders golden-hour desert (dune ridges, chimneys); frostbite
- * renders polar night (aurora, antennas, snow). No theme declares
- * `city` (city silhouettes were removed from every set).
+ * contract, issue #488): five depth layers per theme (sky, cloud-bank,
+ * far, mid, foreground). Mirrors THEME_BACKDROP_LAYERS in
+ * packages/client/src/view/theme.ts; the vitest drift-pin
+ * (packages/client/test/theme-cohesion.test.ts) fails when the two
+ * registries drift apart. No theme declares `city`.
  */
 export const DECLARED_LAYERS = {
-  kilima: ["sky", "sun-disc", "far-savanna", "acacia", "haze", "birds"],
-  dune: ["sky", "dune-ridge", "chimney", "haze"],
-  frostbite: ["sky", "aurora", "far-ridge", "antenna", "snow", "haze"],
+  kilima: ["sky", "cloud-bank", "far-savanna", "mid-savanna", "foreground-acacia"],
+  dune: ["sky", "cloud-bank", "dune-far", "dune-mid", "foreground-refinery"],
+  frostbite: ["sky", "cloud-bank", "far-ridge", "mid-ridge", "foreground-gantry"],
 };
 
 /** Canonical theme key for a tolerant input (kilima fallback, never throws). */

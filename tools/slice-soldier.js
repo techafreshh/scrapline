@@ -577,4 +577,4 @@ function splitSpans() {
   );
 }
 
-module.exports = { sliceSoldier, sliceCells, splitSpans, SOLDIER_PLAN, SPAN_COUNT, SHEET_FILE };
+module.exports = { sliceSoldier, sliceCells, splitSpans, rotateCCW, SOLDIER_PLAN, SPAN_COUNT, SHEET_FILE };

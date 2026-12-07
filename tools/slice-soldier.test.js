@@ -18,6 +18,7 @@ const {
   sliceCells,
   sliceSoldier,
   splitSpans,
+  rotateCCW,
   SOLDIER_PLAN,
   SPAN_COUNT,
   SHEET_FILE,
@@ -195,6 +196,89 @@ test("the dead card lies flat with a dark visor and a kept stripe", () => {
   assert.ok(box.w > box.h, `soldier.dead lies flat (${box.w}x${box.h})`);
   assert.ok(box.w >= 60, `soldier.dead spans ${box.w}px wide, expected >= 60`);
   assert.ok(box.h <= 70, `soldier.dead stays low (${box.h}px), expected <= 70`);
+});
+
+test("rotateCCW is an exact rigid transpose: head-top rows map to head-left columns", () => {
+  // Synthetic 2x3 buffer with distinct corner triplets (plus one
+  // transparent pixel): dst(x', y') must equal src(w-1-y', x') with
+  // no blending — every output pixel equals exactly one input pixel.
+  const w = 2;
+  const h = 3;
+  const px = [
+    [255, 0, 0, 255],
+    [0, 255, 0, 255],
+    [0, 0, 255, 255],
+    [255, 255, 255, 255],
+    [10, 20, 30, 255],
+    [0, 0, 0, 0],
+  ];
+  const rgba = Buffer.alloc(w * h * 4, 0);
+  px.forEach((c, i) => {
+    rgba[i * 4] = c[0];
+    rgba[i * 4 + 1] = c[1];
+    rgba[i * 4 + 2] = c[2];
+    rgba[i * 4 + 3] = c[3];
+  });
+  const out = rotateCCW({ w, h, rgba });
+  // Output dims are transposed.
+  assert.equal(out.w, h);
+  assert.equal(out.h, w);
+  const at = (img, iw, x, y) => Array.from(img.rgba.subarray((y * iw + x) * 4, (y * iw + x) * 4 + 4));
+  const srcAt = (x, y) => at({ rgba }, w, x, y);
+  // Spot-check the mapping: dst(x', y') = src(w-1-y', x').
+  assert.deepEqual(at(out, out.w, 0, 0), srcAt(1, 0));
+  assert.deepEqual(at(out, out.w, 2, 0), srcAt(1, 2));
+  assert.deepEqual(at(out, out.w, 0, 1), srcAt(0, 0));
+  assert.deepEqual(at(out, out.w, 1, 1), srcAt(0, 1));
+  // Alpha preserved exactly, including the transparent pixel.
+  assert.deepEqual(at(out, out.w, 2, 0), [0, 0, 0, 0]);
+  // No blending: every output quad equals exactly one input quad
+  // (multiset equality over the six pixels).
+  const key = (c) => c.join(",");
+  const inputs = px.map(key).sort();
+  const outputs = [];
+  for (let y = 0; y < out.h; y += 1) {
+    for (let x = 0; x < out.w; x += 1) {
+      outputs.push(key(at(out, out.w, x, y)));
+    }
+  }
+  assert.deepEqual(outputs.sort(), inputs);
+});
+
+test("the committed dead/idle cards derive byte-for-byte from sliceCells()", () => {
+  // Byte-proof derivation: the shipped PNGs decode to the same opaque
+  // pixels sliceCells() emits from SH-06-v1.jpg — pinning that the art
+  // derives from the image-model master through the slicer, never
+  // hand-drawn. Covers the baked dead card (span 9 transpose + visor
+  // kill) and an untouched live card.
+  const cells = sliceCells();
+  const rows = [
+    ["soldier.dead", "characters/soldier_hurt.png"],
+    ["soldier.idle", "characters/soldier_idle.png"],
+  ];
+  for (const [key, file] of rows) {
+    const n = SOLDIER_PLAN.findIndex((row) => row.key === key);
+    assert.ok(n >= 0, `expected a ${key} row in the plan`);
+    const emitted = cells[n];
+    const decoded = slicer.decodePng(fs.readFileSync(path.join(ATLAS_DIR, file)));
+    assert.equal(decoded.w, emitted.w);
+    assert.equal(decoded.h, emitted.h);
+    let opaque = 0;
+    for (let i = 0; i < emitted.w * emitted.h; i += 1) {
+      const o = i * 4;
+      const eA = emitted.rgba[o + 3];
+      const dA = decoded.rgba[o + 3];
+      assert.equal(dA, eA, `${key} pixel ${i} alpha ${dA} vs emitted ${eA}`);
+      if (eA === 0) {
+        continue;
+      }
+      opaque += 1;
+      assert.equal(decoded.rgba[o], emitted.rgba[o], `${key} pixel ${i} red drifts from sliceCells()`);
+      assert.equal(decoded.rgba[o + 1], emitted.rgba[o + 1], `${key} pixel ${i} green drifts from sliceCells()`);
+      assert.equal(decoded.rgba[o + 2], emitted.rgba[o + 2], `${key} pixel ${i} blue drifts from sliceCells()`);
+    }
+    assert.ok(opaque >= 1500, `${key} holds a figure (${opaque} opaque px)`);
+  }
 });
 
 test("the walk cycle reads as four distinct frames", () => {

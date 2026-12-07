@@ -402,6 +402,50 @@ export function spawnBlood(out: Particle[], x: number, y: number): void {
   capParticles(out);
 }
 
+/** Team-debris particles per player hit (issue #489: flesh hits puff victim-team paint). */
+export const TEAM_DEBRIS_COUNT = 3;
+/** Team-debris particle life in draws (~250ms). */
+export const TEAM_DEBRIS_TTL = 15;
+
+/**
+ * Spawn a team-colour debris puff at a player-hit point (issue #489):
+ * TEAM_DEBRIS_COUNT small particles in the victim's roster tint with a
+ * white spark every third entry for luminance, drifting slowly so the
+ * puff reads next to the red blood burst. When no tint is supplied the
+ * local cyan reads. Pure: no DOM, no clock, no randomness.
+ */
+export function spawnTeamDebris(
+  out: Particle[],
+  x: number,
+  y: number,
+  tintHex: number = 0x00e5ff,
+  tintCss: string = "#00E5FF",
+  count: number = TEAM_DEBRIS_COUNT,
+): void {
+  const total = Number.isFinite(count)
+    ? Math.min(Math.max(0, Math.floor(count)), TEAM_DEBRIS_COUNT)
+    : TEAM_DEBRIS_COUNT;
+  for (let k = 0; k < total; k += 1) {
+    const angle = (k / TEAM_DEBRIS_COUNT) * Math.PI * 2 + 0.5;
+    const speed = 0.5 + (k % 2) * 0.4;
+    const tinted = k % 3 !== 2;
+    out.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 0.5,
+      ttl: TEAM_DEBRIS_TTL,
+      life: TEAM_DEBRIS_TTL,
+      size: 1.5 + (k % 2) * 0.5,
+      color: tinted ? tintHex : 0xffffff,
+      css: tinted ? tintCss : "#ffffff",
+      drag: 0.97,
+      grav: 0.05,
+    });
+  }
+  capParticles(out);
+}
+
 /**
  * Spawn a projectile smoke trail at a live rocket/grenade position
  * (issue #460): PROJECTILE_TRAIL_COUNT slow gray puffs lagging behind

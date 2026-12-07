@@ -5,23 +5,37 @@ import { describe, expect, it } from "vitest";
 import type { DamageDetail, KillDetail } from "../../core/src/events";
 import {
   BURST_PER_KILL,
+  FLARE_TTL,
+  FULL_IMPACT_COUNT,
   MAX_BURSTS,
+  MAX_FLARES,
   MAX_SPARKS,
   SPARKS_PER_HIT,
   SPARK_TTL,
+  TRACER_DIM_ALPHA,
   VICTIM_TTL,
   VICTIM_TINT,
   VICTIM_TINT_CSS,
+  ageFlare,
   ageHitFx,
   burstPosition,
   playerPaintColor,
   playerPaintCss,
   spawnBursts,
+  spawnFlares,
   spawnSparks,
   tracerOpacity,
   type Burst,
+  type Flare,
   type Spark,
 } from "../src/renderer/index";
+import {
+  TEAM_DEBRIS_COUNT,
+  TEAM_DEBRIS_TTL,
+  spawnTeamDebris,
+  type Particle,
+} from "../src/fx/particles";
+import { hitBurstTierFor } from "../src/hud/hitFeedback";
 import {
   CROSSHAIR_HIT_MS as CROSSHAIR_MS,
   KILLFEED_FLASH_MS as KILLFEED_MS,
@@ -32,6 +46,10 @@ import {
 
 function damageAt(x: number, y: number): DamageDetail {
   return { victim: 1, victimId: 1, amount: 20, x, y, shooter: 0, shooterId: 0 };
+}
+
+function localDamageAt(x: number, y: number): DamageDetail {
+  return { victim: 0, victimId: 0, amount: 11, x, y, shooter: 1, shooterId: 1 };
 }
 
 function killAt(x: number, y: number): KillDetail {
@@ -131,6 +149,79 @@ describe("ageHitFx", () => {
     }
     ageHitFx([], [], victimFlash);
     expect(victimFlash.has(1)).toBe(false);
+  });
+});
+
+describe("impact flare (issue #489)", () => {
+  it("survives one trackDraw cycle: spawn then same-tick age still paints", () => {
+    expect(FLARE_TTL).toBe(2);
+    expect(MAX_FLARES).toBe(32);
+    const flares: Flare[] = [];
+    spawnFlares(flares, [damageAt(100, 200)]);
+    expect(flares).toHaveLength(1);
+    expect(flares[0].x).toBe(100);
+    expect(flares[0].y).toBe(200);
+    // Renderer order (trackDraw): spawn then age in the same tick, then
+    // the paint slice is read. The newborn must survive to paint.
+    ageFlare(flares);
+    expect(flares).toHaveLength(1);
+    expect(flares[0].ttl).toBe(1);
+    expect(tracerOpacity(flares[0])).toBeGreaterThan(0);
+    // Next draw with no new hit drains it: exactly one visible frame.
+    ageFlare(flares);
+    expect(flares).toHaveLength(0);
+  });
+
+  it("caps at MAX_FLARES, oldest dropped first", () => {
+    const flares: Flare[] = [];
+    const points = [];
+    for (let i = 0; i < MAX_FLARES + 5; i += 1) {
+      points.push({ x: i, y: 0 });
+    }
+    spawnFlares(flares, points);
+    expect(flares).toHaveLength(MAX_FLARES);
+    // Oldest dropped first: the survivors are the tail of the volley.
+    expect(flares[0].x).toBe(5);
+  });
+
+  it("rides the #422 tier: local full bursts flare, throttled ones do not", () => {
+    // First local hit reads full (flares); a hit inside the 250ms
+    // window reads minor (no flare), so local spam budgets to 4/sec.
+    expect(hitBurstTierFor(localDamageAt(0, 0), 0, -Infinity)).toBe("full");
+    expect(hitBurstTierFor(localDamageAt(0, 0), 100, 0)).toBe("minor");
+    expect(hitBurstTierFor(localDamageAt(0, 0), 250, 0)).toBe("full");
+    const full: Flare[] = [];
+    if (hitBurstTierFor(localDamageAt(0, 0), 0, -Infinity) === "full") {
+      spawnFlares(full, [localDamageAt(0, 0)]);
+    }
+    expect(full).toHaveLength(1);
+    const throttled: Flare[] = [];
+    if (hitBurstTierFor(localDamageAt(0, 0), 100, 0) === "full") {
+      spawnFlares(throttled, [localDamageAt(0, 0)]);
+    }
+    expect(throttled).toHaveLength(0);
+  });
+
+  it("keeps enemy and remote hits ungated (always full)", () => {
+    expect(hitBurstTierFor(damageAt(0, 0), 100, 0)).toBe("full");
+    expect(hitBurstTierFor(damageAt(0, 0), 0, -Infinity)).toBe("full");
+    const flares: Flare[] = [];
+    spawnFlares(flares, [damageAt(0, 0)]);
+    expect(flares).toHaveLength(1);
+  });
+
+  it("emits the team-colour debris puff on flesh hits in both tiers", () => {
+    expect(TEAM_DEBRIS_COUNT).toBeGreaterThanOrEqual(2);
+    expect(TEAM_DEBRIS_COUNT).toBeLessThanOrEqual(3);
+    expect(TRACER_DIM_ALPHA).toBeLessThan(1);
+    expect(FULL_IMPACT_COUNT).toBe(5);
+    const full: Particle[] = [];
+    spawnTeamDebris(full, 10, 20, 0x00e5ff, "#00E5FF");
+    expect(full).toHaveLength(TEAM_DEBRIS_COUNT);
+    for (const p of full) {
+      expect(p.ttl).toBe(TEAM_DEBRIS_TTL);
+      expect(Math.hypot(p.x - 10, p.y - 20)).toBeLessThanOrEqual(1);
+    }
   });
 });
 

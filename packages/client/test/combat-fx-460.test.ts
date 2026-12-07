@@ -2,6 +2,9 @@
 // scoped line), projectiles expose velocity plus a smoke trail, and
 // impacts leave blood plus a lingering scorch — all inside the #422
 // feedback budget (capped transients, capped pooled particles).
+// Issue #489: tracers gain a bright core plus team-colour tail, a
+// weapon-scaled additive muzzle, and single-frame impact flares with a
+// team-colour debris puff on flesh hits.
 import { describe, expect, it } from "vitest";
 import { World } from "../../core/src/world";
 import { WEAPONS } from "../../core/src/weapons";
@@ -11,21 +14,34 @@ import {
   MAX_PARTICLES,
   PROJECTILE_TRAIL_COUNT,
   PROJECTILE_TRAIL_TTL,
+  TEAM_DEBRIS_COUNT,
+  TEAM_DEBRIS_TTL,
   spawnBlood,
   spawnProjectileTrail,
+  spawnTeamDebris,
 } from "../src/fx/particles";
 import {
+  FLARE_TTL,
+  FULL_IMPACT_COUNT,
+  MAX_FLARES,
   MAX_SCORCHES,
   MAX_TRACERS,
+  MUZZLE_TTL,
   SCORCH_TTL,
   SNIPER_TRACER_TTL,
+  TRACER_CORE_HEX,
+  TRACER_DIM_ALPHA,
   TRACER_TTL,
+  ageFlare,
   ageScorch,
   describeFrame,
   isScopedShot,
+  muzzleSizeFor,
+  spawnFlares,
   spawnScorch,
   spawnShots,
   tracerOpacity,
+  type Flare,
   type Frame,
   type Scorch,
   type Tracer,
@@ -61,7 +77,7 @@ describe("isScopedShot", () => {
 });
 
 describe("tracer team paint", () => {
-  it("paints the local shooter pale and the enemy warm red", () => {
+  it("paints the local tail cyan and the enemy tail warm orange-red", () => {
     const { world, frame } = twoPlayerFrame();
     world.players[0].weapon = "rifle";
     world.players[0].magAmmo = WEAPONS.rifle.mag;
@@ -79,10 +95,12 @@ describe("tracer team paint", () => {
     const tracers: Tracer[] = [];
     const muzzles: { x: number; y: number; ttl: number; life: number }[] = [];
     spawnShots(tracers, muzzles, next, details);
-    const local = tracers.find((t) => t.weapon === "rifle" && t.color === 0xf8fafc);
-    const enemy = tracers.find((t) => t.color === 0xef4444);
-    expect(local?.css).toBe("#f8fafc");
-    expect(enemy?.css).toBe("#ef4444");
+    // Roster tints (issue #489): local #00E5FF, enemy #FF6B35.
+    const local = tracers.find((t) => t.weapon === "rifle" && t.color === 0x00e5ff);
+    const enemy = tracers.find((t) => t.color === 0xff6b35);
+    expect(local?.css).toBe("#00E5FF");
+    expect(enemy?.css).toBe("#FF6B35");
+    expect(TRACER_CORE_HEX).toBe(0xe8ecf4);
     void frame;
   });
 
@@ -139,21 +157,25 @@ describe("sniper thin/fast and scoped suppression", () => {
 });
 
 describe("shotgun pellet spread", () => {
-  it("draws one short tracer per pellet sharing one muzzle", () => {
+  it("draws one short dim tracer per pellet sharing one muzzle", () => {
     const world = new World({ seed: 3 });
     world.addPlayer({ x: 100, y: floorY() });
     const details = fireWeapon(world, "shotgun", -0.15);
     expect(details).toHaveLength(WEAPONS.shotgun.pellets);
     const frame = describeFrame(world.state, world.map);
     const tracers: Tracer[] = [];
-    const muzzles: { x: number; y: number; ttl: number; life: number }[] = [];
+    const muzzles: { x: number; y: number; ttl: number; life: number; weapon?: string }[] = [];
     spawnShots(tracers, muzzles, frame, details);
     expect(tracers).toHaveLength(WEAPONS.shotgun.pellets);
     expect(muzzles).toHaveLength(1);
+    expect(muzzles[0].weapon).toBe("shotgun");
+    // Shorter and dimmer (issue #489): thin plus the dim marker.
     for (const t of tracers) {
-      expect(t.width).toBe(2);
-      expect(t.color).toBe(0xf8fafc);
+      expect(t.width).toBe(1);
+      expect(t.dim).toBe(true);
+      expect(t.color).toBe(0x00e5ff);
     }
+    expect(TRACER_DIM_ALPHA).toBeLessThan(1);
   });
 });
 
@@ -213,6 +235,80 @@ describe("impact blood and scorch", () => {
       ageScorch(scorches);
     }
     expect(scorches).toHaveLength(0);
+  });
+});
+
+describe("weapon-scaled muzzle (issue #489)", () => {
+  it("keeps MUZZLE_TTL at 2 draws and carries the firing weapon", () => {
+    expect(MUZZLE_TTL).toBe(2);
+    const world = new World({ seed: 1 });
+    world.addPlayer({ x: 100, y: floorY() });
+    const details = fireWeapon(world, "rifle");
+    const frame = describeFrame(world.state, world.map);
+    const tracers: Tracer[] = [];
+    const muzzles: { x: number; y: number; ttl: number; life: number; weapon?: string }[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(muzzles).toHaveLength(1);
+    expect(muzzles[0].ttl).toBe(MUZZLE_TTL);
+    expect(muzzles[0].weapon).toBe("rifle");
+    // Larger guns flash larger: shotgun > pistol at unit scale.
+    expect(muzzleSizeFor("shotgun", 1)).toBeGreaterThan(muzzleSizeFor("pistol", 1));
+    expect(muzzleSizeFor("sniper", 1)).toBeGreaterThan(muzzleSizeFor("smg", 1));
+  });
+});
+
+describe("impact flare (issue #489)", () => {
+  it("emits one flare per kept hit and paints it for exactly one frame", () => {
+    expect(FLARE_TTL).toBe(2);
+    expect(MAX_FLARES).toBe(32);
+    const flares: Flare[] = [];
+    spawnFlares(flares, [{ x: 10, y: 20 }]);
+    expect(flares).toHaveLength(1);
+    expect(flares[0].ttl).toBe(FLARE_TTL);
+    expect(tracerOpacity(flares[0])).toBe(1);
+    // Renderer order (trackDraw): spawn then same-tick age, then paint.
+    // The newborn must survive the first age to reach the paint slice.
+    ageFlare(flares);
+    expect(flares).toHaveLength(1);
+    expect(tracerOpacity(flares[0])).toBeGreaterThan(0);
+    ageFlare(flares);
+    expect(flares).toHaveLength(0);
+  });
+
+  it("caps flares at MAX_FLARES and skips non-finite points", () => {
+    const flares: Flare[] = [];
+    const points = [];
+    for (let i = 0; i < MAX_FLARES + 10; i += 1) {
+      points.push({ x: i, y: 0 });
+    }
+    spawnFlares(flares, points);
+    expect(flares).toHaveLength(MAX_FLARES);
+    spawnFlares(flares, [{ x: Number.NaN, y: 0 }]);
+    expect(flares).toHaveLength(MAX_FLARES);
+  });
+
+  it("keeps full-tier impacts at 4-6 sparks and particles", () => {
+    expect(FULL_IMPACT_COUNT).toBeGreaterThanOrEqual(4);
+    expect(FULL_IMPACT_COUNT).toBeLessThanOrEqual(6);
+    expect(FULL_IMPACT_COUNT).toBe(5);
+  });
+});
+
+describe("team-colour debris on flesh hits (issue #489)", () => {
+  it("emits a small victim-tinted puff inside the particle cap", () => {
+    expect(TEAM_DEBRIS_COUNT).toBeGreaterThanOrEqual(2);
+    expect(TEAM_DEBRIS_COUNT).toBeLessThanOrEqual(3);
+    const out: { x: number; y: number; ttl: number; life: number; color: number; css: string }[] = [];
+    spawnTeamDebris(out, 50, 60, 0xff6b35, "#FF6B35");
+    expect(out).toHaveLength(TEAM_DEBRIS_COUNT);
+    for (const p of out) {
+      expect(p.ttl).toBe(TEAM_DEBRIS_TTL);
+    }
+    expect(out.some((p) => p.css === "#FF6B35")).toBe(true);
+    // Local cyan by default.
+    const local: { x: number; y: number; ttl: number; life: number; color: number; css: string }[] = [];
+    spawnTeamDebris(local, 50, 60);
+    expect(local[0].css).toBe("#00E5FF");
   });
 });
 

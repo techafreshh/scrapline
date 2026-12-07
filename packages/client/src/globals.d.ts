@@ -286,12 +286,33 @@ declare global {
         width: number;
         color?: number;
         css?: string;
+        /** Bright core paint (issue #489, additive). */
+        core?: number;
+        /** Bright core paint CSS twin (additive). */
+        coreCss?: string;
+        /** Team-colour tail paint (additive). */
+        tail?: number;
+        /** Team-colour tail paint CSS twin (additive). */
+        tailCss?: string;
+        /** Shotgun dim marker (additive). */
+        dim?: boolean;
         weapon?: string;
       }[];
       muzzle: {
         x: number;
         y: number;
         ttl: number;
+        /** Firing weapon id (additive, drives the scaled card). */
+        weapon?: string;
+        /** Weapon-scaled card diameter in screen px (additive). */
+        size?: number;
+      }[];
+      /** Single-frame impact flares at kept hit points (issue #489). */
+      flares?: {
+        x: number;
+        y: number;
+        ttl: number;
+        opacity: number;
       }[];
       scorches?: {
         x: number;

@@ -5061,9 +5061,9 @@ export function spawnShots(
         dim,
       };
       // Viewport-diagonal guard (issue #472): over-long or
-      // non-finite segments never enter the pool, so neither the
-      // vector stroke nor the trail-sprite stretch can span the
-      // screen. The muzzle block below still runs, so the shot
+      // non-finite segments never enter the pool, so the
+      // vector-only beam (issue #492) can never span the screen.
+      // The muzzle block below still runs, so the shot
       // itself stays visible.
       if (tracerWithinViewport(tracer, bound)) {
         tracers.push(tracer);

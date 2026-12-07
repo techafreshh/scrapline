@@ -111,16 +111,15 @@ describe("tile themes", () => {
   it("declares theme-correct backdrop layers with a kilima fallback", () => {
     expect(themeBackdropLayers("kilima")).toEqual([
       "sky",
-      "sun-disc",
+      "cloud-bank",
       "far-savanna",
-      "acacia",
-      "haze",
-      "birds",
+      "mid-savanna",
+      "foreground-acacia",
     ]);
-    expect(themeBackdropLayers("dune")).toContain("dune-ridge");
-    expect(themeBackdropLayers("dune")).toContain("chimney");
-    expect(themeBackdropLayers("frostbite")).toContain("aurora");
-    expect(themeBackdropLayers("frostbite")).toContain("antenna");
+    expect(themeBackdropLayers("dune")).toContain("dune-far");
+    expect(themeBackdropLayers("dune")).toContain("foreground-refinery");
+    expect(themeBackdropLayers("frostbite")).toContain("far-ridge");
+    expect(themeBackdropLayers("frostbite")).toContain("foreground-gantry");
     expect(themeBackdropLayers("DUNE")).toEqual(themeBackdropLayers("dune"));
     expect(themeBackdropLayers(" frostbite ")).toEqual(
       themeBackdropLayers("frostbite"),

@@ -9,19 +9,28 @@ import {
 } from "../src/view/theme";
 import { skyTopRgb } from "../src/view/background";
 import {
+  BACKDROP_LAYER_FACTORS,
   BACKDROP_PALETTES,
   BACKDROP_SLICE_W,
+  BACKDROP_TILE_GAP,
   backdropLayersFor,
+  backdropLayerTileGap,
+  backdropLayersStayBehindKit,
   backdropOffsetX,
   backdropPaletteFor,
   backdropShiftX,
   backdropThemeFor,
+  CLOUD_PARALLAX,
+  CLOUD_PERIOD,
   FAR_PARALLAX,
   FAR_PERIOD,
+  FORE_PARALLAX,
+  FORE_PERIOD,
   FROST_BEACON_CSS,
   FROST_BEACON_HEX,
   FROST_SNOW_CSS,
   FROST_SNOW_HEX,
+  HAZE_DITHER_THICKNESS,
   HAZE_HEIGHT_FRACTION,
   HAZE_LIFT,
   HAZE_TOP_FRACTION,
@@ -29,11 +38,13 @@ import {
   KILIMA_SUN_HEX,
   MID_PARALLAX,
   MID_PERIOD,
+  SKY_PARALLAX,
   TOP_RESERVE_FRACTION,
   backdropLuminanceProfile,
   hazeLiftPasses,
   paintBackdrop2D,
   paintBackdropPixi,
+  skyDitherStep,
   type BackdropPixiGraphics,
 } from "../src/view/backdrop";
 
@@ -90,29 +101,45 @@ afterEach(() => {
 });
 
 describe("parallax factors and offsets", () => {
-  it("pins the fractional camera rates", () => {
-    expect(FAR_PARALLAX).toBe(0.2);
-    expect(MID_PARALLAX).toBe(0.5);
+  it("pins the five-layer fractional camera rates (issue #488)", () => {
+    expect(SKY_PARALLAX).toBe(0.0);
+    expect(CLOUD_PARALLAX).toBe(0.05);
+    expect(FAR_PARALLAX).toBe(0.15);
+    expect(MID_PARALLAX).toBe(0.35);
+    expect(FORE_PARALLAX).toBe(0.7);
+    expect(BACKDROP_LAYER_FACTORS).toEqual({
+      sky: 0.0,
+      clouds: 0.05,
+      far: 0.15,
+      mid: 0.35,
+      foreground: 0.7,
+    });
     expect(HAZE_LIFT).toBe(1.1);
   });
 
-  it("shifts 40px far and 100px mid for a 200px camera move", () => {
-    expect(backdropShiftX(0, 200, FAR_PARALLAX, FAR_PERIOD)).toBeCloseTo(40, 10);
-    expect(backdropShiftX(0, 200, MID_PARALLAX, MID_PERIOD)).toBeCloseTo(100, 10);
-    // Ratios land in the acceptance windows.
-    expect(40 / 200).toBeGreaterThanOrEqual(0.15);
-    expect(40 / 200).toBeLessThanOrEqual(0.25);
-    expect(100 / 200).toBeGreaterThanOrEqual(0.4);
-    expect(100 / 200).toBeLessThanOrEqual(0.6);
+  it("shifts sky 0, clouds 10, far 30, mid 70, foreground 140 for 200px", () => {
+    expect(backdropShiftX(0, 200, SKY_PARALLAX, 1)).toBeCloseTo(0, 10);
+    expect(backdropShiftX(0, 200, CLOUD_PARALLAX, CLOUD_PERIOD)).toBeCloseTo(10, 10);
+    expect(backdropShiftX(0, 200, FAR_PARALLAX, FAR_PERIOD)).toBeCloseTo(30, 10);
+    expect(backdropShiftX(0, 200, MID_PARALLAX, MID_PERIOD)).toBeCloseTo(70, 10);
+    expect(backdropShiftX(0, 200, FORE_PARALLAX, FORE_PERIOD)).toBeCloseTo(140, 10);
+    // Play layer never fights the dressing: the fastest dressing layer
+    // (0.7) still lags the play layer (1.0).
+    expect(FORE_PARALLAX).toBeLessThan(1.0);
+    expect(SKY_PARALLAX).toBeLessThan(CLOUD_PARALLAX);
+    expect(CLOUD_PARALLAX).toBeLessThan(FAR_PARALLAX);
+    expect(FAR_PARALLAX).toBeLessThan(MID_PARALLAX);
+    expect(MID_PARALLAX).toBeLessThan(FORE_PARALLAX);
   });
 
   it("wraps offsets by positive modulo", () => {
     expect(backdropOffsetX(0, FAR_PARALLAX, FAR_PERIOD)).toBe(0);
+    expect(backdropOffsetX(200, SKY_PARALLAX, 1)).toBe(0);
     // Negative cam side stays in [0, period).
     const neg = backdropOffsetX(-200, FAR_PARALLAX, FAR_PERIOD);
     expect(neg).toBeGreaterThanOrEqual(0);
     expect(neg).toBeLessThan(FAR_PERIOD);
-    expect(neg).toBeCloseTo(40, 10);
+    expect(neg).toBeCloseTo(30, 10);
     // Wrap seam: one full period of camera travel returns to the seam.
     const seam = backdropOffsetX(FAR_PERIOD / FAR_PARALLAX, FAR_PARALLAX, FAR_PERIOD);
     expect(seam).toBeCloseTo(0, 10);
@@ -126,20 +153,52 @@ describe("parallax factors and offsets", () => {
     expect(backdropOffsetX(10, FAR_PARALLAX, 0)).toBe(0);
     expect(backdropOffsetX(10, FAR_PARALLAX, -4)).toBe(0);
   });
+
+  it("quantises the sky dither gradient (no smooth ramp)", () => {
+    expect(skyDitherStep(0)).toBe(0);
+    expect(skyDitherStep(1)).toBe(1);
+    const mid = skyDitherStep(0.5);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+    // Only SKY_DITHER_LEVELS distinct stops across the full ramp.
+    const stops = new Set(
+      Array.from({ length: 33 }, (_, i) => skyDitherStep(i / 32)),
+    );
+    expect(stops.size).toBeLessThanOrEqual(8);
+    expect(stops.size).toBeGreaterThan(1);
+  });
 });
 
 describe("luminance profile", () => {
-  it("decreases top to mid then lifts the haze by >=10%", () => {
+  it("decreases top to foreground over five bands then lifts the haze", () => {
     for (const name of ["kilima", "dune", "frostbite"] as const) {
       const profile = backdropLuminanceProfile(name);
       expect(profile.theme).toBe(name);
-      expect(profile.top).toBeGreaterThan(profile.far);
+      expect(profile.top).toBeGreaterThan(profile.clouds);
+      expect(profile.clouds).toBeGreaterThan(profile.far);
       expect(profile.far).toBeGreaterThan(profile.mid);
+      expect(profile.mid).toBeGreaterThan(profile.foreground);
       expect(profile.haze / profile.mid).toBeGreaterThanOrEqual(HAZE_LIFT);
       expect(hazeLiftPasses(name)).toBe(true);
       // Spot-check the Rec.601 helper agrees with the palette entries.
       expect(profile.far).toBeCloseTo(luminanceOfHex(BACKDROP_PALETTES[name].farHex), 10);
       expect(profile.mid).toBeCloseTo(luminanceOfHex(BACKDROP_PALETTES[name].midHex), 10);
+      expect(profile.clouds).toBeCloseTo(luminanceOfHex(BACKDROP_PALETTES[name].cloudHex), 10);
+      expect(profile.foreground).toBeCloseTo(
+        luminanceOfHex(BACKDROP_PALETTES[name].foreHex),
+        10,
+      );
+    }
+  });
+
+  it("keeps every non-haze layer 18/255 behind the platform tiles", () => {
+    expect(BACKDROP_TILE_GAP).toBe(18);
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      expect(backdropLayersStayBehindKit(name)).toBe(true);
+      const palette = BACKDROP_PALETTES[name];
+      for (const hex of [palette.cloudHex, palette.farHex, palette.midHex, palette.foreHex]) {
+        expect(backdropLayerTileGap(hex, name)).toBeGreaterThanOrEqual(18);
+      }
     }
   });
 
@@ -174,40 +233,45 @@ describe("theme resolution", () => {
 });
 
 describe("backdrop layer registry", () => {
-  it("declares the exact per-theme layer ids", () => {
+  it("declares the exact five layers per theme (issue #488)", () => {
     expect(backdropLayersFor("kilima")).toEqual([
       "sky",
-      "sun-disc",
+      "cloud-bank",
       "far-savanna",
-      "acacia",
-      "haze",
-      "birds",
+      "mid-savanna",
+      "foreground-acacia",
     ]);
     expect(backdropLayersFor("dune")).toEqual([
       "sky",
-      "dune-ridge",
-      "chimney",
-      "haze",
+      "cloud-bank",
+      "dune-far",
+      "dune-mid",
+      "foreground-refinery",
     ]);
     expect(backdropLayersFor("frostbite")).toEqual([
       "sky",
-      "aurora",
+      "cloud-bank",
       "far-ridge",
-      "antenna",
-      "snow",
-      "haze",
+      "mid-ridge",
+      "foreground-gantry",
     ]);
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      expect(backdropLayersFor(name)).toHaveLength(5);
+    }
   });
 
   it("contains the probe ids per map and never city", () => {
-    expect(backdropLayersFor("kilima")).toContain("acacia");
-    expect(backdropLayersFor("kilima")).toContain("sun-disc");
-    expect(backdropLayersFor("dune")).toContain("dune-ridge");
-    expect(backdropLayersFor("dune")).toContain("chimney");
-    expect(backdropLayersFor("frostbite")).toContain("aurora");
-    expect(backdropLayersFor("frostbite")).toContain("antenna");
+    expect(backdropLayersFor("kilima")).toContain("cloud-bank");
+    expect(backdropLayersFor("kilima")).toContain("far-savanna");
+    expect(backdropLayersFor("kilima")).toContain("foreground-acacia");
+    expect(backdropLayersFor("dune")).toContain("dune-far");
+    expect(backdropLayersFor("dune")).toContain("foreground-refinery");
+    expect(backdropLayersFor("frostbite")).toContain("far-ridge");
+    expect(backdropLayersFor("frostbite")).toContain("foreground-gantry");
     for (const name of ["kilima", "dune", "frostbite", "bogus", undefined]) {
       expect(backdropLayersFor(name)).not.toContain("city");
+      expect(backdropLayersFor(name)).toContain("sky");
+      expect(backdropLayersFor(name)).toContain("cloud-bank");
     }
   });
 
@@ -449,8 +513,10 @@ describe("theme silhouette ornaments", () => {
       const palette = BACKDROP_PALETTES[name];
       const reserve = 360 * TOP_RESERVE_FRACTION;
       const silhouettes = new Set<number>([
+        palette.cloudHex,
         palette.farHex,
         palette.midHex,
+        palette.foreHex,
         KILIMA_SUN_HEX,
         FROST_BEACON_HEX,
         FROST_SNOW_HEX,
@@ -461,6 +527,97 @@ describe("theme silhouette ornaments", () => {
           expect(graphics.rects[i].y).toBeGreaterThanOrEqual(reserve - 1);
         }
       }
+    }
+  });
+});
+
+describe("five-layer depth (issue #488)", () => {
+  it("paints the cloud bank between sky and far ridge", () => {
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      const graphics = stubGraphics();
+      paintBackdropPixi(graphics, 0, 320, 640, 360, name);
+      const palette = BACKDROP_PALETTES[name];
+      const cloudIdx = graphics.fills.findIndex((fill) => fill === palette.cloudHex);
+      expect(cloudIdx).toBeGreaterThanOrEqual(0);
+      const cloudRect = graphics.rects[cloudIdx];
+      // Bank sits in the sky band, above the far ridge base.
+      expect(cloudRect.y).toBeGreaterThanOrEqual(360 * TOP_RESERVE_FRACTION);
+      expect(cloudRect.y).toBeLessThan(360 * HAZE_TOP_FRACTION);
+      // 2D twin paints the same cloud fill.
+      const two = stubCtx();
+      paintBackdrop2D(two.ctx, 0, 320, 640, 360, name);
+      expect(two.styles).toContain(palette.cloudCss);
+    }
+  });
+
+  it("paints the foreground behind the mid ridge at the bottom strip", () => {
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      const graphics = stubGraphics();
+      paintBackdropPixi(graphics, 0, 320, 640, 360, name);
+      const palette = BACKDROP_PALETTES[name];
+      const foreIdx = graphics.fills.findIndex((fill) => fill === palette.foreHex);
+      expect(foreIdx).toBeGreaterThanOrEqual(0);
+      const foreRect = graphics.rects[foreIdx];
+      // Foreground grounds near the canvas bottom, below the mid base.
+      expect(foreRect.y + foreRect.h).toBeGreaterThan(360 * 0.9);
+      // 2D twin paints the same foreground fill.
+      const two = stubCtx();
+      paintBackdrop2D(two.ctx, 0, 320, 640, 360, name);
+      expect(two.styles).toContain(palette.foreCss);
+    }
+  });
+
+  it("scrolls clouds and foreground at 0.05 and 0.7", () => {
+    const before = stubGraphics();
+    const after = stubGraphics();
+    paintBackdropPixi(before, 0, 320, 640, 360, "kilima");
+    paintBackdropPixi(after, 200, 320, 640, 360, "kilima");
+    for (const hex of [BACKDROP_PALETTES.kilima.cloudHex, BACKDROP_PALETTES.kilima.foreHex]) {
+      const a = before.rects
+        .filter((rect, i) => before.fills[i] === hex)
+        .map((rect) => `${Math.round(rect.x)}:${Math.round(rect.y)}`);
+      const b = after.rects
+        .filter((rect, i) => after.fills[i] === hex)
+        .map((rect) => `${Math.round(rect.x)}:${Math.round(rect.y)}`);
+      expect(a).not.toEqual(b);
+    }
+    expect(backdropShiftX(0, 200, CLOUD_PARALLAX, CLOUD_PERIOD)).toBeCloseTo(10, 0);
+    expect(backdropShiftX(0, 200, FORE_PARALLAX, FORE_PERIOD)).toBeCloseTo(140, 0);
+  });
+
+  it("paints 1-2px haze dither bands at each ridge base", () => {
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      const graphics = stubGraphics();
+      paintBackdropPixi(graphics, 0, 320, 640, 360, name);
+      const palette = BACKDROP_PALETTES[name];
+      const ditherRects = graphics.rects.filter(
+        (rect, i) =>
+          graphics.fills[i] === palette.hazeHex &&
+          rect.h <= HAZE_DITHER_THICKNESS + 1 &&
+          rect.w < 640,
+      );
+      // Two ridge bases x ~80 cells each: well over a dozen dither cells.
+      expect(ditherRects.length).toBeGreaterThan(12);
+      // 2D twin paints the same dither fills.
+      const two = stubCtx();
+      paintBackdrop2D(two.ctx, 0, 320, 640, 360, name);
+      const ditherStyles = two.rects.filter(
+        (rect, i) => two.styles[i] === palette.hazeCss && rect.h <= HAZE_DITHER_THICKNESS + 1 && rect.w < 640,
+      );
+      expect(ditherStyles.length).toBeGreaterThan(12);
+    }
+  });
+
+  it("samples five distinguishable bands down a vertical strip", () => {
+    for (const name of ["kilima", "dune", "frostbite"] as const) {
+      const profile = backdropLuminanceProfile(name);
+      const bands = [profile.top, profile.clouds, profile.far, profile.mid, profile.foreground];
+      // Five strictly decreasing bands: sky, clouds, far, mid, foreground.
+      for (let i = 0; i < bands.length - 1; i += 1) {
+        expect(bands[i]).toBeGreaterThan(bands[i + 1]);
+      }
+      const distinct = new Set(bands.map((lum) => Math.round(lum)));
+      expect(distinct.size).toBeGreaterThanOrEqual(4);
     }
   });
 });

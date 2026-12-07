@@ -258,14 +258,19 @@ describe("weapon-scaled muzzle (issue #489)", () => {
 });
 
 describe("impact flare (issue #489)", () => {
-  it("emits one flare per kept hit and drains it in a single draw", () => {
-    expect(FLARE_TTL).toBe(1);
+  it("emits one flare per kept hit and paints it for exactly one frame", () => {
+    expect(FLARE_TTL).toBe(2);
     expect(MAX_FLARES).toBe(32);
     const flares: Flare[] = [];
     spawnFlares(flares, [{ x: 10, y: 20 }]);
     expect(flares).toHaveLength(1);
     expect(flares[0].ttl).toBe(FLARE_TTL);
     expect(tracerOpacity(flares[0])).toBe(1);
+    // Renderer order (trackDraw): spawn then same-tick age, then paint.
+    // The newborn must survive the first age to reach the paint slice.
+    ageFlare(flares);
+    expect(flares).toHaveLength(1);
+    expect(tracerOpacity(flares[0])).toBeGreaterThan(0);
     ageFlare(flares);
     expect(flares).toHaveLength(0);
   });

@@ -4983,8 +4983,10 @@ export const TRACER_CORE_HEX = 0xe8ecf4;
 export const TRACER_CORE_CSS = "#e8ecf4";
 /** Shotgun dim factor: per-pellet lines fade faster so the volley reads dimmer. */
 export const TRACER_DIM_ALPHA = 0.65;
-/** Impact-flare lifetime in draws: a single-frame hit read (issue #489). */
-export const FLARE_TTL = 1;
+/** Impact-flare lifetime in draws: one visible frame (issue #489). TTL is 2
+ * because trackDraw spawns then ages in the same tick (spawn 2 -> age to 1
+ * -> one paint), so TTL 1 would age to 0 before paint and never show. */
+export const FLARE_TTL = 2;
 /** Cap on live impact flares (oldest dropped first). */
 export const MAX_FLARES = 32;
 /** Full-tier impact density: vector sparks plus pooled particles per kept hit. */

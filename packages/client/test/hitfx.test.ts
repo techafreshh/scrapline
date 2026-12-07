@@ -153,14 +153,21 @@ describe("ageHitFx", () => {
 });
 
 describe("impact flare (issue #489)", () => {
-  it("expires in a single draw", () => {
-    expect(FLARE_TTL).toBe(1);
+  it("survives one trackDraw cycle: spawn then same-tick age still paints", () => {
+    expect(FLARE_TTL).toBe(2);
     expect(MAX_FLARES).toBe(32);
     const flares: Flare[] = [];
     spawnFlares(flares, [damageAt(100, 200)]);
     expect(flares).toHaveLength(1);
     expect(flares[0].x).toBe(100);
     expect(flares[0].y).toBe(200);
+    // Renderer order (trackDraw): spawn then age in the same tick, then
+    // the paint slice is read. The newborn must survive to paint.
+    ageFlare(flares);
+    expect(flares).toHaveLength(1);
+    expect(flares[0].ttl).toBe(1);
+    expect(tracerOpacity(flares[0])).toBeGreaterThan(0);
+    // Next draw with no new hit drains it: exactly one visible frame.
     ageFlare(flares);
     expect(flares).toHaveLength(0);
   });

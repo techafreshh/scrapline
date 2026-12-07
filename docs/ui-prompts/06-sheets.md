@@ -187,7 +187,12 @@ cel shading. No text, no logos, no watermark, no borders.
 `soldier.crouch`, `soldier.fall`, `soldier.dead` via `tools/slice-soldier.js`
 (gutter split into fourteen spans, eleven mapped per the span plan,
 uniform fit into 80×110 bottom-aligned: every card shares one ground
-line so the walk cycle cannot pop). The three palette variants (player
+line so the walk cycle cannot pop; `soldier.dead` bakes flat at slice
+time — span 9 is an upright image-model span rotated 90° CCW to lie
+flat (head-left/feet-right, chest up) with the visor cyan remapped to
+palette near-black, a rigid transpose of filed model bytes, no hand
+pixels; a native lying image-model cell (`SH-06-dead`) stays queued as
+the future fallback). The three palette variants (player
 cyan, enemy orange, neutral third family) ride the existing roster tint
 at paint time, not the sheet — one master, three families. The jet
 exhaust flame is live `fx.flame.*` art while thrusting, never baked into

@@ -167,17 +167,34 @@ test("every card pixel sits inside the twelve-colour palette lock", () => {
   }
 });
 
-test("the visor slit and pauldron stripe read on every card", () => {
+test("the visor slit and pauldron stripe read on the live cards", () => {
   const cells = sliceCells();
   cells.forEach((cell, n) => {
     const key = SOLDIER_PLAN[n].key;
+    if (key === "soldier.dead") {
+      return;
+    }
     const { opaque, cyan, orange } = census(cell);
     assert.ok(opaque >= 2000, `${key} holds a figure (${opaque} opaque px)`);
     assert.ok(orange >= 8, `${key} carries the orange pauldron stripe (${orange}px)`);
-    // The model keeps the visor lit on every frame including the downed
-    // card, so the slit reads everywhere instead of going dark on death.
     assert.ok(cyan >= 3, `${key} carries the cyan visor slit (${cyan}px)`);
   });
+});
+
+test("the dead card lies flat with a dark visor and a kept stripe", () => {
+  const cells = sliceCells();
+  const n = SOLDIER_PLAN.findIndex((row) => row.key === "soldier.dead");
+  assert.ok(n >= 0, "expected a soldier.dead row in the plan");
+  const { opaque, cyan, orange } = census(cells[n]);
+  // Lying figure scales to an 80-wide band (~53 tall), so it carries
+  // fewer pixels than the full-height upright cards — still a full body.
+  assert.ok(opaque >= 1500, `soldier.dead holds a figure (${opaque} opaque px)`);
+  assert.equal(cyan, 0, `soldier.dead visor reads dark (${cyan} cyan px)`);
+  assert.ok(orange >= 8, `soldier.dead keeps the orange pauldron stripe (${orange}px)`);
+  const box = bbox(cells[n]);
+  assert.ok(box.w > box.h, `soldier.dead lies flat (${box.w}x${box.h})`);
+  assert.ok(box.w >= 60, `soldier.dead spans ${box.w}px wide, expected >= 60`);
+  assert.ok(box.h <= 70, `soldier.dead stays low (${box.h}px), expected <= 70`);
 });
 
 test("the walk cycle reads as four distinct frames", () => {
@@ -280,7 +297,10 @@ test("the kit holds mid-tone value and clears the contrast bars (issue #473)", (
   // cut (~30s) confusion and, crucially, the pale platform tops below.
   cells.forEach((cell, n) => {
     const lum = meanLuminance(cell);
-    assert.ok(lum >= 44 && lum <= 62, `${keys[n]} luminance ${lum.toFixed(1)} inside [44, 62]`);
+    // Dead reads marginally darker by construction (visor cyan baked to
+    // near-black), so it carries a 40 floor; live cards keep the 44 bar.
+    const floor = keys[n] === "soldier.dead" ? 40 : 44;
+    assert.ok(lum >= floor && lum <= 62, `${keys[n]} luminance ${lum.toFixed(1)} inside [${floor}, 62]`);
   });
   // In-game bar (the issue contract): >= 25 clear of the platform tops
   // behind the sprite (kilima solid/oneway tiles).

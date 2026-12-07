@@ -3,8 +3,12 @@
 # once generated; the run.py queue skips the row while the filed JPEG
 # exists, so a future Flow-capable session regenerates it the same way.
 #
-# STATUS (attempt 3): BLOCKED — no image-model downed cell obtainable from
-# this environment. The contracted Flow route is unreachable (`browse`
+# STATUS (attempt 4): soldier.dead currently derives from filed SH-06-v1.jpg
+# span 9 via a baked 90° CCW rotation plus a dead-only cyan-to-dark visor
+# remap in tools/slice-soldier.js (no hand pixels; native lying cell still
+# queued below as the future fallback). BLOCKED on a native image-model
+# downed cell from this environment. The contracted Flow route is unreachable
+# (`browse`
 # absent, no browser session), and ~60 pollinations.ai image-API generations
 # (model=flux, seeds 807-1251, 768x384 / 1024x256 / 2048x256, single +
 # strip + close-up framings) all failed the same way: the model pairs

@@ -41,7 +41,8 @@
 // and 12 (airborne-capable stride frames — the sheet holds no tucked
 // flight pose, so the jet cards read as leg-pumping flight); crouch
 // span 2 and fall span 7 (bent-knee and passing-stride frames); dead
-// span 9 (the downed figure). Spans 4, 11 and 13 are redundant walk
+// span 9 (upright image-model span baked 90° CCW to lie flat, visor darkened;
+// no other span is rotated or remapped). Spans 4, 11 and 13 are redundant walk
 // variants and are dropped. Two keys are new (soldier.idle.1,
 // soldier.jet.1, the second idle/jet frames); the other nine overwrite
 // the vendor Soldier bytes in place under the same keys, files, and
@@ -376,6 +377,26 @@ function resampleCard(img, dw, dh) {
   return { w: dw, h: dh, rgba: out };
 }
 
+/** Exact 90° counter-clockwise pixel transpose (head-top/feet-bottom
+ * becomes head-left/feet-right with the chest up). Alpha-preserving,
+ * deterministic, no interpolation: dst(x', y') = src(w-1-y', x'). */
+function rotateCCW(img) {
+  const out = Buffer.alloc(img.w * img.h * 4, 0);
+  const dw = img.h;
+  const dh = img.w;
+  for (let y = 0; y < dh; y += 1) {
+    for (let x = 0; x < dw; x += 1) {
+      const src = ((x) * img.w + (img.w - 1 - y)) * 4;
+      const dst = (y * dw + x) * 4;
+      out[dst] = img.rgba[src];
+      out[dst + 1] = img.rgba[src + 1];
+      out[dst + 2] = img.rgba[src + 2];
+      out[dst + 3] = img.rgba[src + 3];
+    }
+  }
+  return { w: dw, h: dh, rgba: out };
+}
+
 /** Fit one figure crop into the card box: uniform scale to fit,
  * bottom-aligned (feet share one ground line), centred horizontally. */
 function fitCard(img) {
@@ -421,8 +442,35 @@ function sliceCells() {
     if (span === undefined) {
       fail("crop", `${row.key} maps to span ${row.span} — the sheet holds ${spans.length} spans.`);
     }
-    const fitted = fitCard(slicer.cropImage(cleaned, { ...spanBox(cleaned, span[0], span[1]) }));
-    const quant = slicer.quantiseNearest(fitted);
+    let crop = slicer.cropImage(cleaned, { ...spanBox(cleaned, span[0], span[1]) });
+    // Dead-only bake: span 9 is an upright image-model figure, so rotate
+    // it 90° CCW to lie flat (head-left/feet-right) before the shared
+    // fitCard path bottom-aligns the wide figure onto the ground line.
+    // A rigid transpose of filed model bytes — no hand pixels.
+    if (row.key === "soldier.dead") {
+      crop = rotateCCW(crop);
+    }
+    const fitted = fitCard(crop);
+    let quant = slicer.quantiseNearest(fitted);
+    // Dead-only visor kill: remap exact visor cyan to palette near-black
+    // (entry 0) so the corpse reads visor-dark. Orange stripe and rifle
+    // tones are untouched; no other card is remapped.
+    if (row.key === "soldier.dead") {
+      const dark = slicer.PALETTE_12[0];
+      const rgba = Buffer.from(quant.rgba);
+      for (let i = 0; i < quant.w * quant.h; i += 1) {
+        const o = i * 4;
+        if (rgba[o + 3] === 0) {
+          continue;
+        }
+        if (rgba[o] === 0 && rgba[o + 1] === 229 && rgba[o + 2] === 255) {
+          rgba[o] = dark[0];
+          rgba[o + 1] = dark[1];
+          rgba[o + 2] = dark[2];
+        }
+      }
+      quant = { w: quant.w, h: quant.h, rgba };
+    }
     // Palette-lock proof: every shipped pixel must sit inside the
     // twelve colours. Model art is continuous-tone, so quantise is a
     // mapping here (not the identity it was on the authored PNG).

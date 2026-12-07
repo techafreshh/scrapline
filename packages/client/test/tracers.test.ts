@@ -11,12 +11,14 @@ import {
   SNIPER_TRACER_TTL,
   TRACER_CORE_CSS,
   TRACER_CORE_HEX,
+  TRACER_DIM_ALPHA,
   TRACER_TTL,
   ageFx,
   describeFrame,
   firstShotPerShooter,
   isUsableFxImageSize,
   muzzleSizeFor,
+  paintTracerBeam2D,
   spawnShots,
   tracerLength,
   tracerOpacity,
@@ -379,5 +381,176 @@ describe("combat-fx image validation (issue #472)", () => {
     expect(isUsableFxImageSize(Number.POSITIVE_INFINITY, 10)).toBe(false);
     expect(isUsableFxImageSize(undefined, 10)).toBe(false);
     expect(isUsableFxImageSize("512", 512)).toBe(false);
+  });
+});
+
+describe("tracer beam (issue #492)", () => {
+  /** Recording 2d stub: captures each stroke's segment, style, and width. */
+  function stubBeamCtx(): {
+    ctx: CanvasRenderingContext2D;
+    moves: { x: number; y: number }[];
+    lines: { x: number; y: number }[];
+    strokes: { style: unknown; width: number; alpha: number; cap: unknown }[];
+    calls: string[];
+  } {
+    const moves: { x: number; y: number }[] = [];
+    const lines: { x: number; y: number }[] = [];
+    const strokes: { style: unknown; width: number; alpha: number; cap: unknown }[] = [];
+    const calls: string[] = [];
+    const ctx = {
+      globalAlpha: 1,
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      lineCap: "butt",
+      save(): void {
+        calls.push("save");
+      },
+      restore(): void {
+        calls.push("restore");
+      },
+      beginPath(): void {
+        calls.push("beginPath");
+      },
+      moveTo(x: number, y: number): void {
+        moves.push({ x, y });
+      },
+      lineTo(x: number, y: number): void {
+        lines.push({ x, y });
+      },
+      stroke(): void {
+        strokes.push({
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          style: (this as any).strokeStyle,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          width: (this as any).lineWidth,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          alpha: (this as any).globalAlpha,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          cap: (this as any).lineCap,
+        });
+      },
+      drawImage(): void {
+        calls.push("drawImage");
+      },
+      translate(): void {
+        calls.push("translate");
+      },
+      rotate(): void {
+        calls.push("rotate");
+      },
+    } as unknown as CanvasRenderingContext2D;
+    return { ctx, moves, lines, strokes, calls };
+  }
+
+  function beamTracer(): Tracer {
+    return {
+      x1: 100,
+      y1: 200,
+      x2: 400,
+      y2: 260,
+      width: 2,
+      ttl: TRACER_TTL,
+      life: TRACER_TTL,
+      color: 0x00e5ff,
+      css: "#00E5FF",
+      dim: false,
+    };
+  }
+
+  const px = (v: number): number => v * 2;
+  const py = (v: number): number => v * 2 + 10;
+
+  it("paints one continuous segment per stroke from muzzle to hit", () => {
+    const { ctx, moves, lines, strokes } = stubBeamCtx();
+    const tracer = beamTracer();
+    paintTracerBeam2D(ctx, px, py, tracer, 1);
+    // Two strokes (tail + core), each a single moveTo->lineTo: no dash
+    // batching, no gaps for beading to hide in.
+    expect(strokes).toHaveLength(2);
+    expect(moves).toHaveLength(2);
+    expect(lines).toHaveLength(2);
+    for (const [move, line] of [[moves[0], lines[0]], [moves[1], lines[1]]] as const) {
+      expect(move?.x).toBe(px(tracer.x1));
+      expect(move?.y).toBe(py(tracer.y1));
+      expect(line?.x).toBe(px(tracer.x2));
+      expect(line?.y).toBe(py(tracer.y2));
+    }
+  });
+
+  it("stays on the muzzle-to-hit vector with no sprite anchor offset", () => {
+    const { ctx, moves, lines, calls } = stubBeamCtx();
+    const tracer = beamTracer();
+    paintTracerBeam2D(ctx, px, py, tracer, 1);
+    // Straight within 1px of the muzzle->hit vector by construction:
+    // endpoints are exactly the projected tracer endpoints, and no
+    // translate/rotate anchor ever shifts the line off-axis.
+    for (const [move, line] of [[moves[0], lines[0]], [moves[1], lines[1]]] as const) {
+      const dx = (line?.x ?? 0) - (move?.x ?? 0);
+      const dy = (line?.y ?? 0) - (move?.y ?? 0);
+      const len = Math.hypot(dx, dy);
+      expect(len).toBeGreaterThan(0);
+      // Midpoint of a straight segment lies on the vector (deviation 0).
+      const mx = ((move?.x ?? 0) + (line?.x ?? 0)) / 2;
+      const my = ((move?.y ?? 0) + (line?.y ?? 0)) / 2;
+      const cross = Math.abs(dy * (mx - (move?.x ?? 0)) - dx * (my - (move?.y ?? 0))) / len;
+      expect(cross).toBeLessThanOrEqual(1);
+    }
+    expect(calls).not.toContain("translate");
+    expect(calls).not.toContain("rotate");
+    expect(calls).not.toContain("drawImage");
+  });
+
+  it("keeps the core at least 2px with a brighter core over a dim tail", () => {
+    for (const scale of [0.5, 1, 2]) {
+      const { ctx, strokes } = stubBeamCtx();
+      const tracer = beamTracer();
+      paintTracerBeam2D(ctx, px, py, tracer, scale);
+      expect(strokes).toHaveLength(2);
+      const core = Math.max(2, tracer.width * scale);
+      const [tail, bright] = strokes;
+      expect(tail?.width).toBe(core + 2);
+      expect(bright?.width).toBe(core);
+      expect(bright?.width).toBeGreaterThanOrEqual(2);
+      expect(tail?.style).toBe(tracer.css);
+      expect(bright?.style).toBe(TRACER_CORE_CSS);
+      expect(tail?.cap).toBe("round");
+      expect(bright?.cap).toBe("round");
+      // Tail rides the 0.35 fade under the full-alpha core.
+      expect(bright?.alpha).toBeCloseTo(tracerOpacity(tracer), 9);
+      expect(tail?.alpha).toBeCloseTo(tracerOpacity(tracer) * 0.35, 9);
+    }
+  });
+
+  it("dims shotgun pellets through the shared dim factor", () => {
+    const { ctx, strokes } = stubBeamCtx();
+    const tracer: Tracer = { ...beamTracer(), width: 1, dim: true };
+    paintTracerBeam2D(ctx, px, py, tracer, 1);
+    expect(strokes).toHaveLength(2);
+    const dimmed = tracerOpacity(tracer) * TRACER_DIM_ALPHA;
+    expect(strokes[0]?.alpha).toBeCloseTo(dimmed * 0.35, 9);
+    expect(strokes[1]?.alpha).toBeCloseTo(dimmed, 9);
+    // Even a 1-wide pellet keeps the 2px core floor.
+    expect(strokes[1]?.width).toBe(2);
+  });
+
+  it("never touches images on the tracer path", () => {
+    const { ctx, calls } = stubBeamCtx();
+    paintTracerBeam2D(ctx, px, py, beamTracer(), 1);
+    expect(calls).not.toContain("drawImage");
+  });
+
+  it("keeps spawn endpoints at the barrel tip and the verbatim hit", () => {
+    const { frame, details } = rifleShot();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(tracers).toHaveLength(1);
+    const tracer = tracers[0] as Tracer;
+    const tip = frame.players[details[0]?.shooter ?? 0]?.barrel;
+    expect(tracer.x1).toBe(tip?.x);
+    expect(tracer.y1).toBe(tip?.y);
+    expect(tracer.x2).toBe(details[0]?.x);
+    expect(tracer.y2).toBe(details[0]?.y);
+    expect(tracerLength(tracer)).toBeLessThanOrEqual(10000);
   });
 });

@@ -1368,73 +1368,6 @@ function paintCombatFxSprite(
 }
 
 /**
- * Paint one combat-fx pack sprite stretched along a tracer segment
- * (issue #425): the staged trail card rotated onto the shot line so
- * hitscan reads as pack art instead of a bare vector stroke. A cache
- * miss or an undecoded image is a silent no-op. Never throws.
- */
-function paintTracerSprite(
-  ctx: CanvasRenderingContext2D,
-  key: string,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  width: number,
-): void {
-  try {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.hypot(dx, dy);
-    // Non-finite geometry never draws (issue #472): Infinity would
-    // stretch the trail card across the whole frame, NaN is caught
-    // by the same length gate.
-    if (!(len > 0.5) || !Number.isFinite(len) || !(width > 0) || !Number.isFinite(width)) {
-      return;
-    }
-    const img = combatFxImageFor(key) as
-      | {
-        complete?: boolean;
-        naturalWidth?: number;
-        naturalHeight?: number;
-        width?: number;
-        height?: number;
-      }
-      | null;
-    if (img === null || img === undefined) {
-      return;
-    }
-    const w0 = img.naturalWidth ?? img.width ?? 0;
-    const h0 = img.naturalHeight ?? img.height ?? 0;
-    const ready =
-      (img.complete === true && w0 > 0 && h0 > 0) ||
-      ((img.width ?? 0) > 0 && (img.height ?? 0) > 0);
-    // Zero-size or corrupt trail frames never stretch (issue #472).
-    if (!ready || !isUsableFxImageSize(w0, h0)) {
-      return;
-    }
-    ctx.save();
-    ctx.translate(x1, y1);
-    ctx.rotate(Math.atan2(dy, dx));
-    const draw = (
-      ctx as unknown as {
-        drawImage?: (img: unknown, x: number, y: number, w: number, h: number) => void;
-      }
-    ).drawImage;
-    if (typeof draw === "function") {
-      draw.call(ctx, img, 0, -width / 2, len, width);
-    }
-    ctx.restore();
-  } catch {
-    try {
-      ctx.restore();
-    } catch {
-      // Hostile shim: the vector tracer stays.
-    }
-  }
-}
-
-/**
  * Dressing sprite cache (canvas2d backend): staged `decor/` pack PNGs
  * keyed by manifest key. Same guarded-async-Image idiom as propImageFor:
  * node unit tests (no document/Image) resolve null and keep the vector
@@ -4556,55 +4489,10 @@ function paintFrame2D(
     }
     ctx.restore();
   }
-  let tracerSalt = 0;
   for (const tracer of tracers) {
-    // Two-stroke tracer (issue #489): the team-colour tail paints first
-    // (core + 2 screen px, 0.35 fade), then the bright near-white core
-    // at full fade with a 2 screen-px floor so bursts read on light
-    // tiles. Shotgun pellets ride TRACER_DIM_ALPHA.
-    const tail = tracer.css ?? "#fde047";
-    const alpha = tracerOpacity(tracer) * (tracer.dim === true ? TRACER_DIM_ALPHA : 1);
-    const core = Math.max(2, tracer.width * cam.scale);
-    ctx.save();
-    ctx.globalAlpha = alpha * 0.35;
-    ctx.strokeStyle = tail;
-    ctx.lineWidth = core + 2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(px(tracer.x1), py(tracer.y1));
-    ctx.lineTo(px(tracer.x2), py(tracer.y2));
-    ctx.stroke();
-    ctx.restore();
-    // Bright core: the full-alpha near-white line muzzle->impact.
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = TRACER_CORE_CSS;
-    ctx.lineWidth = core;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(px(tracer.x1), py(tracer.y1));
-    ctx.lineTo(px(tracer.x2), py(tracer.y2));
-    ctx.stroke();
-    ctx.restore();
-    // Pack trail card along the shot line (issue #425). Silent no-op
-    // pre-decode; the alpha rides the tracer fade above.
-    try {
-      ctx.save();
-      ctx.globalAlpha = tracerOpacity(tracer);
-      paintTracerSprite(
-        ctx,
-        combatFxOverlayKey("trail", tracerSalt),
-        px(tracer.x1),
-        py(tracer.y1),
-        px(tracer.x2),
-        py(tracer.y2),
-        Math.max(3, tracer.width * cam.scale),
-      );
-      ctx.restore();
-    } catch {
-      // Overlay best-effort only: the vector line stays.
-    }
-    tracerSalt += 1;
+    // Vector beam only (issue #492): no sprite stretch, so no beading
+    // and no anchor offset — a straight muzzle->hit line by construction.
+    paintTracerBeam2D(ctx, px, py, tracer, cam.scale);
   }
   // Additive muzzle/flare pass (issue #489): "lighter" scoped to this
   // block only (save/restore per paintLights2D) so flashes bloom without
@@ -4995,6 +4883,56 @@ export const FULL_IMPACT_COUNT = 5;
 /** Fade fraction for a tracer or muzzle (post-decrement, so < 1 on frame one). */
 export function tracerOpacity(fx: { ttl: number; life: number }): number {
   return Math.max(0, Math.min(1, fx.ttl / fx.life));
+}
+
+/**
+ * Paint one tracer beam as two straight vector strokes (issue #492): the
+ * team-colour tail first (core + 2 screen px at 0.35 fade), then the
+ * bright near-white core at full fade with a 2 screen-px floor so bursts
+ * read on light tiles. Shotgun pellets ride TRACER_DIM_ALPHA. Each stroke
+ * is a single moveTo->lineTo from muzzle to hit, so the line is straight
+ * by construction with no sprite anchor to offset it. No textures, no
+ * tiling, no drawImage. Pure: no DOM, no clock. Never throws.
+ */
+export function paintTracerBeam2D(
+  ctx: CanvasRenderingContext2D,
+  px: (v: number) => number,
+  py: (v: number) => number,
+  tracer: Tracer,
+  scale: number,
+): void {
+  try {
+    const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    const tail = tracer.css ?? "#fde047";
+    const alpha = tracerOpacity(tracer) * (tracer.dim === true ? TRACER_DIM_ALPHA : 1);
+    const core = Math.max(2, tracer.width * s);
+    const x1 = px(tracer.x1);
+    const y1 = py(tracer.y1);
+    const x2 = px(tracer.x2);
+    const y2 = py(tracer.y2);
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.35;
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = core + 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = TRACER_CORE_CSS;
+    ctx.lineWidth = core;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  } catch {
+    // Best-effort paint only: a hostile shim never breaks the frame.
+  }
 }
 
 /**

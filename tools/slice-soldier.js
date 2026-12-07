@@ -105,15 +105,18 @@ function fail(stage, detail) {
   throw new Error(`slice-soldier:${stage}: ${detail}`);
 }
 
-/** Total bytes under a directory (missing dir weighs 0). */
+/** Total bytes under a directory (a missing top-level dir weighs 0). */
 function sizeBytes(dir) {
-  let total = 0;
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return 0;
+  } catch (err) {
+    if (err && err.code === "ENOENT") {
+      return 0;
+    }
+    fail("emit", `cannot walk ${dir}: ${err && err.message ? err.message : String(err)} — refusing to budget on a partial walk.`);
   }
+  let total = 0;
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     try {
@@ -122,8 +125,11 @@ function sizeBytes(dir) {
       } else if (entry.isFile()) {
         total += fs.statSync(full).size;
       }
-    } catch {
-      // Unreadable entry: skip instead of failing the gate.
+    } catch (err) {
+      if (err && typeof err.message === "string" && err.message.startsWith("slice-soldier:")) {
+        throw err;
+      }
+      fail("emit", `cannot stat ${full}: ${err && err.message ? err.message : String(err)} — refusing to budget on a partial walk.`);
     }
   }
   return total;

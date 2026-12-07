@@ -2394,9 +2394,9 @@ function paintTilesPixi(
     return;
   }
   // Backwall quads behind the playfield, de-noised (issue #421): the
-  // palette 60% quad dims once more to ~45% so the busy vendor pattern
+  // palette 65% quad dims once more to ~49% so the busy vendor pattern
   // and the play layer separate at a glance. The palette entries stay
-  // at 60% for the theme tests; only the painted quad dims.
+  // at 65% for the theme tests; only the painted quad dims.
   if (!skipStatic) {
     for (const cell of layers.backwalls) {
       graphics.rect(px(cell.tx * TILE_SIZE), py(cell.ty * TILE_SIZE), tileSize + 1, tileSize + 1);

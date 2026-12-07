@@ -147,7 +147,7 @@ describe("themed tileset pack wiring", () => {
     expect(TILE_DRAW_SIZE).toBe(TILE_SIZE);
     expect(TILE_SOURCE_SIZE).toBe(18);
     expect(TILE_BACKWALL_DARKEN).toBeCloseTo(BACKWALL_BRIGHTNESS, 5);
-    expect(TILE_BACKWALL_DARKEN).toBeCloseTo(0.6, 5);
+    expect(TILE_BACKWALL_DARKEN).toBeCloseTo(0.65, 5);
   });
 
   it("covers kilima/dune/frostbite with four kinds each", () => {

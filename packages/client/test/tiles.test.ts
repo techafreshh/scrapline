@@ -49,7 +49,7 @@ describe("tile kinds", () => {
     expect(BOUNCE_PAD_H).toBeLessThanOrEqual(12);
     expect(BOUNCE_PAD_H).not.toBe(SOLID_TILE_H);
     expect(SOLID_TILE_H).toBe(TILE_SIZE);
-    expect(BACKWALL_BRIGHTNESS).toBeCloseTo(0.6, 5);
+    expect(BACKWALL_BRIGHTNESS).toBeCloseTo(0.65, 5);
     expect(BACKWALL_Z).toBeLessThan(SOLID_Z);
   });
 

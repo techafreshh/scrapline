@@ -13,10 +13,10 @@ export const HIGHLIGHT_PX = 2;
 export const ONEWAY_PLANK_H = 8;
 /** Bounce pad height in world px (in [6,12], distinct from solid). */
 export const BOUNCE_PAD_H = 8;
-/** Backwall brightness as a fraction of the solid base (60%). */
-export const BACKWALL_BRIGHTNESS = 0.6;
+/** Backwall brightness as a fraction of the solid base (65%, issue #480). */
+export const BACKWALL_BRIGHTNESS = 0.65;
 /** Backwall de-noise: vector dim factor at paint time (issue #421). The
- * palette entries stay at 60% (theme tests pin them) while the
+ * palette entries stay at 65% (theme tests pin them) while the
  * renderer multiplies once more, so the play layer reads in front. */
 export const BACKWALL_DENOISE_DIM = 0.75;
 /** Backwall de-noise: pack-sprite overlay alpha (issue #421). The flat
@@ -338,7 +338,7 @@ export interface TilePaint {
  * Paint for one tile kind under one theme. Solids use the theme base
  * with its lighter highlight and darker edge; hazard planks (`=`)
  * and pads (`^`/`B`) use the per-theme hazard pair so kilima reads as
- * yellow/black striped metal; backwalls are the flat 60% quad
+ * yellow/black striped metal; backwalls are the flat 65% quad
  * (no highlight/edge).
  */
 export function tilePaintFor(kind: TileKind, theme: TileTheme): TilePaint {
@@ -631,7 +631,7 @@ function backwallChannels(hex: number): { r: number; g: number; b: number } {
 /**
  * Denoised backwall hex: the palette backwall multiplied once more by
  * BACKWALL_DENOISE_DIM at paint time (issue #421). The palette stays
- * at 60% for the theme tests while the painted quad drops to ~45%,
+ * at 65% for the theme tests while the painted quad drops to ~49%,
  * so the backwall pattern contrast falls and solids read in front.
  * Pure.
  */

@@ -1,28 +1,52 @@
-// Soldier slicer driver (issue #461): the ME-08 act of the slice-sheet
-// pipeline. Turns the committed procedurally-authored soldier sheet in
+// Soldier slicer driver (issues #461, #478): the SH-06 act of the
+// slice-sheet pipeline. Turns the committed image-model soldier sheet in
 // docs/ui-prompts/results/ into shippable 1x pixel-art PNG-8 soldier.*
-// cards plus manifest/atlas entries: key -> pitch -> downscale ->
-// quantise -> split -> emit. Every stage reuses the pure slice-sheet
-// helpers (chroma key, pitch detect, quantise, crop, PNG-8 encode) so
-// the kit inherits the palette lock, the 6 MB budget gate, and the
+// cards plus manifest/atlas entries: key -> residue -> erode -> split ->
+// fit -> quantise -> emit. Every stage reuses the pure slice-sheet
+// helpers (chroma key, residue key, erode, quantise, crop, PNG-8 encode)
+// so the kit inherits the palette lock, the 6 MB budget gate, and the
 // dependency-free build; this file only owns the soldier split plan.
 //
-// The master is a lossless PNG (tools/gen-soldier-sheet.js), so unlike
-// the JPEG result sheets there is no compression fringe: the pipeline
-// keys (identity on exact #FF00FF) and skips the 1px alpha erode, which
-// would only eat true art on a fringe-free master. Pitch is measured,
-// not assumed: the driver refuses unless detectPitch reports exactly 8
-// (the generation pitch), then asserts the downscaled sheet is exactly
-// 11x80 by 110 so cropCells splits one 80x110 card per frame.
+// Master: docs/ui-prompts/results/SH-06-v1.jpg (prompt ID SH-06,
+// tools/flow-batch/prompts/SH-06.txt). The Flow browser session the
+// run.py pipeline needs is unreachable from the build environment
+// (`browse` is not installed, no Flow tab can open), so the same prompt
+// ID ran on the FLUX.1-schnell image model instead of being hand-drawn:
+// seed 807, 2048x256, fourteen side-profile figures on the model's flat
+// pink field. Filing is a format transcode only (webp -> JPEG quality 95,
+// 4:4:4) plus a ground snap of pixels within 60 (manhattan) of the
+// measured field (251,1,130) to exact #FF00FF; figure pixels are
+// untouched (the nearest figure colour, the orange stripe, sits 187
+// away). No pixel is authored by hand: the filed bytes are model output
+// plus the documented normalisation above.
 //
-// Split rule: fixed grid, 11 columns in sheet order (idle-a, idle-b,
-// run-0..3, jet-a, jet-b, crouch, fall, dead) onto the in-match
-// soldier.* keys. Cells ship verbatim at their authored 80x110 box —
-// never re-boxed or re-centered — so every frame shares one screen
-// position by construction and the walk cycle cannot pop. Two keys are
-// new (soldier.idle.1, soldier.jet.1, the second idle/jet frames); the
-// other nine overwrite the vendor Soldier bytes in place under the same
-// keys, files, and 80x110 boxes.
+// The JPEG-model pipeline differs from the retired SH-05 PNG grid in two
+// ways. First, model sheets carry JPEG fringe, so the pipeline keys the
+// chroma-key residue, then a pink-fringe pass (r > 150, b > 90, g < 130:
+// fringe blends the pink field with the figure; no palette or figure
+// colour matches it, so the pass cannot eat art), then the 1px alpha
+// erode. Second, model figures are unevenly spaced with no block grid,
+// so there is no measurable pitch: the driver splits at gutter columns
+// (fully transparent runs) and recursively splits spans wider than 150px
+// at interior profile valleys, asserting the master's fourteen figures,
+// then maps eleven of them onto the soldier keys (the three redundant
+// walk variants are dropped). Cells are bounding-boxed per figure and
+// fitted into the 80x110 card (uniform scale to fit, bottom-aligned so
+// feet share one ground line, centred horizontally), never re-boxed
+// afterwards, so every frame shares one screen position by construction.
+//
+// Split rule: gutter spans in sheet order onto the in-match soldier.*
+// keys. idle takes span 0 (standing, rifle vertical); idle.1 span 1;
+// run.0..3 spans 3, 5, 8, 10 (four distinct strides); jet/jet.1 spans 6
+// and 12 (airborne-capable stride frames — the sheet holds no tucked
+// flight pose, so the jet cards read as leg-pumping flight); crouch
+// span 2 and fall span 7 (bent-knee and passing-stride frames); dead
+// span 9 (upright image-model span baked 90° CCW to lie flat, visor darkened;
+// no other span is rotated or remapped). Spans 4, 11 and 13 are redundant walk
+// variants and are dropped. Two keys are new (soldier.idle.1,
+// soldier.jet.1, the second idle/jet frames); the other nine overwrite
+// the vendor Soldier bytes in place under the same keys, files, and
+// 80x110 boxes.
 //
 // Naming: manifest keys use the in-match soldier.* vocabulary so the
 // existing animation state machine (view/soldier.ts, render/soldier.ts,
@@ -40,31 +64,35 @@ const slicer = require("./slice-sheet.js");
 
 const ROOT = path.join(__dirname, "..");
 const RESULTS = path.join(ROOT, "docs", "ui-prompts", "results");
-const SHEET_FILE = "SH-05-soldier-v1.png";
+const SHEET_FILE = "SH-06-v1.jpg";
 const DEFAULT_ATLAS_DIR = path.join(ROOT, "packages", "client", "assets", "atlas");
 
-// Generation pitch (tools/gen-soldier-sheet.js): measured, then pinned.
-const SOLDIER_PITCH = 8;
-// Fixed grid: 11 single-row cells, each one 80x110 Soldier card.
-const SOLDIER_COLS = 11;
+// The filed SH-06 master: fourteen gutter-separated figures, 2048x256.
+// Asserted by splitSpans, which refuses any other count.
+const SPAN_COUNT = 14;
+// Spans wider than this hold more than one figure and are split at
+// interior profile valleys.
+const MAX_FIGURE_SPAN = 150;
+// Fixed card box all eleven soldier keys share.
 const CARD_W = 80;
 const CARD_H = 110;
 
-// Sheet order (tools/gen-soldier-sheet.js FRAMES) onto manifest keys and
-// staged files. Nine rows overwrite the vendor Soldier cards in place;
-// idle.1/jet.1 are new keys for the second idle/jet frames.
+// Sheet span onto manifest key and staged file. Nine rows overwrite the
+// vendor Soldier cards in place; idle.1/jet.1 are new keys for the
+// second idle/jet frames. Spans 4, 11 and 13 (redundant mid-stride
+// variants of spans 3, 10 and 12) are dropped.
 const SOLDIER_PLAN = [
-  { key: "soldier.idle", file: "characters/soldier_idle.png" },
-  { key: "soldier.idle.1", file: "characters/soldier_idle_b.png" },
-  { key: "soldier.run.0", file: "characters/soldier_walk1.png" },
-  { key: "soldier.run.1", file: "characters/soldier_walk2.png" },
-  { key: "soldier.run.2", file: "characters/soldier_stand.png" },
-  { key: "soldier.run.3", file: "characters/soldier_skid.png" },
-  { key: "soldier.jet", file: "characters/soldier_jump.png" },
-  { key: "soldier.jet.1", file: "characters/soldier_jump_b.png" },
-  { key: "soldier.crouch", file: "characters/soldier_duck.png" },
-  { key: "soldier.fall", file: "characters/soldier_fall.png" },
-  { key: "soldier.dead", file: "characters/soldier_hurt.png" },
+  { key: "soldier.idle", file: "characters/soldier_idle.png", span: 0 },
+  { key: "soldier.idle.1", file: "characters/soldier_idle_b.png", span: 1 },
+  { key: "soldier.run.0", file: "characters/soldier_walk1.png", span: 3 },
+  { key: "soldier.run.1", file: "characters/soldier_walk2.png", span: 5 },
+  { key: "soldier.run.2", file: "characters/soldier_stand.png", span: 8 },
+  { key: "soldier.run.3", file: "characters/soldier_skid.png", span: 10 },
+  { key: "soldier.jet", file: "characters/soldier_jump.png", span: 6 },
+  { key: "soldier.jet.1", file: "characters/soldier_jump_b.png", span: 12 },
+  { key: "soldier.crouch", file: "characters/soldier_duck.png", span: 2 },
+  { key: "soldier.fall", file: "characters/soldier_fall.png", span: 7 },
+  { key: "soldier.dead", file: "characters/soldier_hurt.png", span: 9 },
 ];
 
 // Total committed atlas weight must stay at or under 6 MB. Twin of the
@@ -107,16 +135,35 @@ function sizeBytes(dir) {
   return total;
 }
 
-// Decode the committed sheet through the key/pitch/downscale/quantise
-// pipeline and split the fixed 11-cell grid. Refuses loudly on a missing
-// sheet, a non-8 pitch, a non-exact downscale, a non-palette pixel, or a
-// non-11 split — exactly like the slice-sheet stage errors.
-function sliceCells() {
+/** Read the committed master. Refuses a missing file, non-JPEG magic
+ * (the model pipeline files JPEG; a PNG names a hand-drawn substitute),
+ * undersized dimensions, and any SH-06-*.png sitting beside it. */
+function readSheet() {
+  const names = (() => {
+    try {
+      return fs.readdirSync(RESULTS);
+    } catch (err) {
+      fail("decode", `cannot list ${RESULTS}: ${err.message}`);
+      return [];
+    }
+  })();
+  const substitute = names.filter(
+    (name) => name.startsWith("SH-06-") && name.toLowerCase().endsWith(".png"),
+  );
+  if (substitute.length > 0) {
+    fail(
+      "sheets",
+      `procedural substitute refused: ${substitute.join(", ")} — the SH-06 master must be the image-model JPEG.`,
+    );
+  }
   let raw;
   try {
     raw = fs.readFileSync(path.join(RESULTS, SHEET_FILE));
   } catch (err) {
     fail("decode", `cannot read ${SHEET_FILE}: ${err.message}`);
+  }
+  if (raw.length < 4 || raw[0] !== 0xff || raw[1] !== 0xd8) {
+    fail("decode", `${SHEET_FILE} is not a JPEG (missing SOI magic) — refusing a non-model master.`);
   }
   let decoded;
   try {
@@ -124,33 +171,330 @@ function sliceCells() {
   } catch (err) {
     fail("decode", err && err.message ? err.message : String(err));
   }
-  const keyed = slicer.chromaKey(decoded);
-  const found = slicer.detectPitch(keyed);
-  if (found.pitch !== SOLDIER_PITCH) {
-    fail("pitch", `sheet measures pitch ${found.pitch}, expected ${SOLDIER_PITCH} — refusing to slice.`);
+  if (decoded.w < 1024 || decoded.h < 128) {
+    fail("decode", `sheet is ${decoded.w}x${decoded.h}, expected at least 1024x128 — refusing a thumbnail.`);
   }
-  const down = slicer.downscaleNearest(keyed, found.pitch, found.phaseX, found.phaseY);
-  if (down.w !== SOLDIER_COLS * CARD_W || down.h !== CARD_H) {
-    fail(
-      "downscale",
-      `sheet downscales to ${down.w}x${down.h}, expected ${SOLDIER_COLS * CARD_W}x${CARD_H}.`,
-    );
+  return decoded;
+}
+
+/** Assert the sheet ground is a flat keyable field: the border rows and
+ * columns must key transparent almost everywhere. A hand-drawn diagram
+ * or a busy scene fails here; the normalised model field passes. */
+function assertFlatGround(keyed) {
+  const { w, h } = keyed;
+  let border = 0;
+  let clear = 0;
+  const probe = (x, y) => {
+    border += 1;
+    if (keyed.rgba[(y * w + x) * 4 + 3] === 0) {
+      clear += 1;
+    }
+  };
+  for (let x = 0; x < w; x += 1) {
+    probe(x, 0);
+    probe(x, h - 1);
   }
-  const quant = slicer.quantiseNearest(down);
-  // Palette-lock proof: the master is authored in the twelve colours,
-  // so quantisation must be the identity. Any remap names the leak.
-  for (let i = 0; i < down.w * down.h; i += 1) {
-    for (let k = 0; k < 4; k += 1) {
-      if (down.rgba[i * 4 + k] !== quant.rgba[i * 4 + k]) {
-        fail("palette", `pixel ${i} remaps under quantise — the master leaks outside the palette lock.`);
+  for (let y = 0; y < h; y += 1) {
+    probe(0, y);
+    probe(w - 1, y);
+  }
+  if (clear < border * 0.99) {
+    fail("ground", `sheet border keys ${clear}/${border} — expected a flat chroma field.`);
+  }
+}
+
+/** Pink-fringe key: the model field blends into figure edges as pink
+ * survivors (high red and blue, low green) that the exact chroma key
+ * misses and quantise would snap to palette red. No figure or palette
+ * colour matches r > 150, b > 90, g < 130 simultaneously (the orange
+ * stripe fails on blue, palette red fails on blue, pale plates fail on
+ * green), so the pass cannot eat art. */
+function keyPinkFringe(img) {
+  const rgba = Buffer.from(img.rgba);
+  for (let i = 0; i < img.w * img.h; i += 1) {
+    const o = i * 4;
+    if (rgba[o + 3] === 0) {
+      continue;
+    }
+    if (rgba[o] > 150 && rgba[o + 2] > 90 && rgba[o + 1] < 130) {
+      rgba[o] = 0;
+      rgba[o + 1] = 0;
+      rgba[o + 2] = 0;
+      rgba[o + 3] = 0;
+    }
+  }
+  return { w: img.w, h: img.h, rgba };
+}
+
+/** Split the cleaned sheet into figure spans: runs of columns holding
+ * opaque pixels, separated by transparent gutters. Spans wider than
+ * MAX_FIGURE_SPAN hold adjacent figures whose fringe bridges the gutter
+ * and are split at interior profile valleys. Returns [x0, x1] inclusive
+ * spans in sheet order; refuses any count but SPAN_COUNT. */
+function gutterSplit(img) {
+  const { w, h } = img;
+  const column = new Array(w).fill(0);
+  for (let x = 0; x < w; x += 1) {
+    let n = 0;
+    for (let y = 0; y < h; y += 1) {
+      if (img.rgba[(y * w + x) * 4 + 3] !== 0) {
+        n += 1;
+      }
+    }
+    column[x] = n;
+  }
+  const smooth = column.map((_, x) => {
+    let sum = 0;
+    let n = 0;
+    for (let k = -3; k <= 3; k += 1) {
+      const j = x + k;
+      if (j >= 0 && j < w) {
+        sum += column[j];
+        n += 1;
+      }
+    }
+    return sum / n;
+  });
+  const coarse = [];
+  let start = null;
+  for (let x = 0; x <= w; x += 1) {
+    const figure = x < w && smooth[x] >= 6;
+    if (figure && start === null) {
+      start = x;
+    }
+    if (!figure && start !== null) {
+      if (x - start >= 20) {
+        coarse.push([start, x - 1]);
+      }
+      start = null;
+    }
+  }
+  const spans = [];
+  for (const [a, b] of coarse) {
+    if (b - a + 1 <= MAX_FIGURE_SPAN) {
+      spans.push([a, b]);
+      continue;
+    }
+    const valleys = [];
+    for (let x = a + 20; x <= b - 20; x += 1) {
+      let minimum = true;
+      for (let k = -8; k <= 8; k += 1) {
+        if (smooth[x + k] < smooth[x] - 0.001) {
+          minimum = false;
+          break;
+        }
+      }
+      if (minimum && smooth[x] < 25) {
+        valleys.push(x);
+      }
+    }
+    const deduped = [];
+    for (const x of valleys) {
+      if (deduped.length === 0 || x - deduped[deduped.length - 1] >= 16) {
+        deduped.push(x);
+      }
+    }
+    let prev = a;
+    for (const v of deduped) {
+      spans.push([prev, v]);
+      prev = v + 1;
+    }
+    spans.push([prev, b]);
+  }
+  const kept = spans.filter(([a, b]) => b - a + 1 >= 40);
+  if (kept.length !== SPAN_COUNT) {
+    fail("crop", `sheet splits into ${kept.length} figure spans, expected ${SPAN_COUNT}.`);
+  }
+  return kept;
+}
+
+/** Opaque bounding box of a span slice. */
+function spanBox(img, x0, x1) {
+  let minX = x1;
+  let maxX = x0 - 1;
+  let minY = img.h;
+  let maxY = -1;
+  for (let y = 0; y < img.h; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      if (img.rgba[(y * img.w + x) * 4 + 3] !== 0) {
+        if (x < minX) {
+          minX = x;
+        }
+        if (x > maxX) {
+          maxX = x;
+        }
+        if (y < minY) {
+          minY = y;
+        }
+        if (y > maxY) {
+          maxY = y;
+        }
       }
     }
   }
-  const cells = slicer.cropCells(quant, SOLDIER_COLS, 1);
-  if (cells.length !== SOLDIER_PLAN.length) {
-    fail("crop", `sheet splits into ${cells.length} cells, expected ${SOLDIER_PLAN.length}.`);
+  if (maxX < minX) {
+    fail("crop", `span ${x0}..${x1} holds no opaque pixels — nothing to slice.`);
   }
-  return cells.map((cell) => cell.img);
+  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+/** Uniform area-average resample of an RGBA crop to dw x dh. Alpha is
+ * coverage-weighted, so fringe blends shrink instead of ringing; pixels
+ * under 2% coverage stay transparent. Deterministic. */
+function resampleCard(img, dw, dh) {
+  const out = Buffer.alloc(dw * dh * 4, 0);
+  const sx = img.w / dw;
+  const sy = img.h / dh;
+  for (let j = 0; j < dh; j += 1) {
+    for (let i = 0; i < dw; i += 1) {
+      const x0 = i * sx;
+      const x1 = (i + 1) * sx;
+      const y0 = j * sy;
+      const y1 = (j + 1) * sy;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (let y = Math.floor(y0); y < Math.ceil(y1) && y < img.h; y += 1) {
+        for (let x = Math.floor(x0); x < Math.ceil(x1) && x < img.w; x += 1) {
+          if (x < 0 || y < 0) {
+            continue;
+          }
+          const o = (y * img.w + x) * 4;
+          const alpha = img.rgba[o + 3] / 255;
+          const weight =
+            (Math.min(x + 1, x1) - Math.max(x, x0)) *
+            (Math.min(y + 1, y1) - Math.max(y, y0));
+          r += img.rgba[o] * alpha * weight;
+          g += img.rgba[o + 1] * alpha * weight;
+          b += img.rgba[o + 2] * alpha * weight;
+          a += alpha * weight;
+        }
+      }
+      const o = (j * dw + i) * 4;
+      if (a > 0.02) {
+        out[o] = Math.round(r / a);
+        out[o + 1] = Math.round(g / a);
+        out[o + 2] = Math.round(b / a);
+        out[o + 3] = 255;
+      }
+    }
+  }
+  return { w: dw, h: dh, rgba: out };
+}
+
+/** Exact 90° counter-clockwise pixel transpose (head-top/feet-bottom
+ * becomes head-left/feet-right with the chest up). Alpha-preserving,
+ * deterministic, no interpolation: dst(x', y') = src(w-1-y', x'). */
+function rotateCCW(img) {
+  const out = Buffer.alloc(img.w * img.h * 4, 0);
+  const dw = img.h;
+  const dh = img.w;
+  for (let y = 0; y < dh; y += 1) {
+    for (let x = 0; x < dw; x += 1) {
+      const src = ((x) * img.w + (img.w - 1 - y)) * 4;
+      const dst = (y * dw + x) * 4;
+      out[dst] = img.rgba[src];
+      out[dst + 1] = img.rgba[src + 1];
+      out[dst + 2] = img.rgba[src + 2];
+      out[dst + 3] = img.rgba[src + 3];
+    }
+  }
+  return { w: dw, h: dh, rgba: out };
+}
+
+/** Fit one figure crop into the card box: uniform scale to fit,
+ * bottom-aligned (feet share one ground line), centred horizontally. */
+function fitCard(img) {
+  const scale = Math.min(CARD_W / img.w, CARD_H / img.h);
+  const dw = Math.max(1, Math.round(img.w * scale));
+  const dh = Math.max(1, Math.round(img.h * scale));
+  const small = resampleCard(img, dw, dh);
+  const rgba = Buffer.alloc(CARD_W * CARD_H * 4, 0);
+  const dx = Math.round((CARD_W - dw) / 2);
+  const dy = CARD_H - dh;
+  for (let y = 0; y < dh; y += 1) {
+    for (let x = 0; x < dw; x += 1) {
+      const src = (y * dw + x) * 4;
+      const dst = ((dy + y) * CARD_W + dx + x) * 4;
+      rgba[dst] = small.rgba[src];
+      rgba[dst + 1] = small.rgba[src + 1];
+      rgba[dst + 2] = small.rgba[src + 2];
+      rgba[dst + 3] = small.rgba[src + 3];
+    }
+  }
+  return { w: CARD_W, h: CARD_H, rgba };
+}
+
+// Decode the committed sheet through the key/residue/fringe/erode
+// pipeline, split the fourteen figure spans, and fit the eleven mapped
+// spans into 80x110 cards. Refuses loudly on a missing sheet, a
+// non-JPEG master, a procedural SH-06 PNG substitute, a busy (non-flat)
+// ground, a non-14 split, a non-palette pixel, or a non-11 emit —
+// exactly like the slice-sheet stage errors.
+function sliceCells() {
+  const decoded = readSheet();
+  const keyed = slicer.chromaKey(decoded);
+  assertFlatGround(keyed);
+  const cleaned = slicer.erodeAlpha(
+    keyPinkFringe(slicer.keyChromaResidue(keyed)),
+  );
+  const spans = gutterSplit(cleaned);
+  if (SOLDIER_PLAN.length !== 11) {
+    fail("crop", `plan carries ${SOLDIER_PLAN.length} keys, expected 11.`);
+  }
+  return SOLDIER_PLAN.map((row) => {
+    const span = spans[row.span];
+    if (span === undefined) {
+      fail("crop", `${row.key} maps to span ${row.span} — the sheet holds ${spans.length} spans.`);
+    }
+    let crop = slicer.cropImage(cleaned, { ...spanBox(cleaned, span[0], span[1]) });
+    // Dead-only bake: span 9 is an upright image-model figure, so rotate
+    // it 90° CCW to lie flat (head-left/feet-right) before the shared
+    // fitCard path bottom-aligns the wide figure onto the ground line.
+    // A rigid transpose of filed model bytes — no hand pixels.
+    if (row.key === "soldier.dead") {
+      crop = rotateCCW(crop);
+    }
+    const fitted = fitCard(crop);
+    let quant = slicer.quantiseNearest(fitted);
+    // Dead-only visor kill: remap exact visor cyan to palette near-black
+    // (entry 0) so the corpse reads visor-dark. Orange stripe and rifle
+    // tones are untouched; no other card is remapped.
+    if (row.key === "soldier.dead") {
+      const dark = slicer.PALETTE_12[0];
+      const rgba = Buffer.from(quant.rgba);
+      for (let i = 0; i < quant.w * quant.h; i += 1) {
+        const o = i * 4;
+        if (rgba[o + 3] === 0) {
+          continue;
+        }
+        if (rgba[o] === 0 && rgba[o + 1] === 229 && rgba[o + 2] === 255) {
+          rgba[o] = dark[0];
+          rgba[o + 1] = dark[1];
+          rgba[o + 2] = dark[2];
+        }
+      }
+      quant = { w: quant.w, h: quant.h, rgba };
+    }
+    // Palette-lock proof: every shipped pixel must sit inside the
+    // twelve colours. Model art is continuous-tone, so quantise is a
+    // mapping here (not the identity it was on the authored PNG).
+    const allowed = new Set(slicer.PALETTE_12.map((c) => c.join(",")));
+    for (let i = 0; i < quant.w * quant.h; i += 1) {
+      if (quant.rgba[i * 4 + 3] === 0) {
+        continue;
+      }
+      const triplet = [quant.rgba[i * 4], quant.rgba[i * 4 + 1], quant.rgba[i * 4 + 2]].join(",");
+      if (!allowed.has(triplet)) {
+        fail("palette", `${row.key} pixel ${triplet} leaks outside the palette lock.`);
+      }
+    }
+    if (quant.w !== CARD_W || quant.h !== CARD_H) {
+      fail("crop", `${row.key} fits to ${quant.w}x${quant.h}, expected ${CARD_W}x${CARD_H}.`);
+    }
+    return quant;
+  });
 }
 
 // Emit the kit into an atlas dir: staged PNG-8 characters files plus
@@ -228,4 +572,15 @@ if (require.main === module) {
   }
 }
 
-module.exports = { sliceSoldier, sliceCells, SOLDIER_PLAN, SOLDIER_PITCH, SHEET_FILE };
+/** Read the committed sheet through the full clean pipeline and return
+ * the fourteen [x0, x1] figure spans. Test seam for the span-count bar. */
+function splitSpans() {
+  const decoded = readSheet();
+  const keyed = slicer.chromaKey(decoded);
+  assertFlatGround(keyed);
+  return gutterSplit(
+    slicer.erodeAlpha(keyPinkFringe(slicer.keyChromaResidue(keyed))),
+  );
+}
+
+module.exports = { sliceSoldier, sliceCells, splitSpans, rotateCCW, SOLDIER_PLAN, SPAN_COUNT, SHEET_FILE };

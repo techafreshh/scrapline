@@ -1,0 +1,33 @@
+# SH-06-dead — supplementary downed cell (issue #478). Prompt ID for the
+# soldier.dead re-pass. Filed as docs/ui-prompts/results/SH-06-dead-v1.jpg
+# once generated; the run.py queue skips the row while the filed JPEG
+# exists, so a future Flow-capable session regenerates it the same way.
+#
+# STATUS (attempt 5): shipped bake pinned — soldier.dead derives from filed
+# SH-06-v1.jpg span 9 via rotateCCW + dead-only cyan-to-dark visor remap in
+# tools/slice-soldier.js (no hand pixels; native lying cell still queued
+# below as the future fallback). Pinned by tools/slice-soldier.test.js:
+# a rotateCCW synthetic transpose test plus a byte-proof test proving the
+# committed soldier_hurt.png/soldier_idle.png decode to the same opaque
+# pixels sliceCells() emits. BLOCKED on a native image-model downed cell
+# from this environment. The contracted Flow route is unreachable (`browse`
+# absent, no browser session), and ~60 pollinations.ai image-API generations
+# (model=flux, seeds 807-1251, 768x384 / 1024x256 / 2048x256, single +
+# strip + close-up framings) all failed the same way: the model pairs
+# reclining/down poses with dark desaturated palettes (no orange stripe)
+# and reserves vivid orange for standing figures, skies, or abstracts —
+# never for a lying soldier's stripe — while full-frame flat magenta only
+# survives in strip mode (where every figure stands). Nothing was filed;
+# no procedural art was substituted. Full matrix: lying/prone/recovery/
+# sprawled/toppling/diving/floating/fainted/stretcher/mat/dummy/toy/chibi/
+# mural/paper/stitch/mosaic/poster/manual/army/camo/close-up/tiny-canvas,
+# hex stripe codes, negative prompts, SH-06-exact rerolls (478, 808).
+# Closest: recovery-pose red figure with orange stripe (no olive/steel,
+# unkeyable ground). Next attempt: run THIS brief in the Flow session with
+# docs/ui-prompts/results/ME-08-v1.jpg attached as reference, or re-roll
+# its seeds until a landscape span with orange materializes; file per the
+# SH-06 normalisation (crop single figure, JPEG q95 4:4:4, snap ground
+# within 60 manhattan to #FF00FF, pad to 768x384), then wire soldier.dead
+# through the key/fringe/erode/box/fit/quantise pipeline plus a dead-only
+# cyan-to-dark visor remap (see plan on issue #478).
+Pixel-art video game sprite: ONE LARGE soldier sprite lying flat horizontal in the center, strict side-view profile facing right, head left feet right, body parallel to the bottom edge, arms resting along the body. Flat solid uniform vivid magenta background RGB 255 0 255 hex FF00FF on every pixel of the entire canvas edge to edge behind and around the soldier, no shading, no vignette, no floor, no horizon, no sky, no shadows, no texture, no gradient. One chunky salvage soldier: olive drab armor vest, steel-gray arm and leg plates, big shoulder pauldron with a bright vivid orange stripe, helmet with a dark visor slit, compact gray jetpack on the back, dark rifle resting along the body. Chunky 32-bit pixel art, hard square pixels, thick dark outlines, flat cel shading, solid color fills. No text, no logos, no watermark, no borders.

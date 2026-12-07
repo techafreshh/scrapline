@@ -143,34 +143,60 @@ Then crop the six cells with equal widths. If the model produced unequal widths,
 
 ---
 
-### SH-05 · Soldier sheet — the ME-08 kit in every pose
-**Use:** the in-match soldier (`soldier.*` atlas family). One row, eleven 80×110 cells.
-**Lane:** `Cut-out` · 11×1 grid · 880×110 logical.
+### SH-05 · Soldier sheet — RETIRED by SH-06 (issue #478)
+The procedurally-authored SH-05 PNG grid is retired: the issue contract
+requires image-model art, so `tools/gen-soldier-sheet.js` and
+`SH-05-soldier-v1.png` are deleted and every SH-05 reference now points
+at SH-06. Kept here as history; do not generate against this prompt.
+
+### SH-06 · Soldier sheet — the ME-08 kit from the image model
+**Use:** the in-match soldier (`soldier.*` atlas family). Fourteen
+side-profile figures in one row; eleven slice into 80×110 cards.
+**Lane:** `Cut-out` · 1×14 strip · 2048×256 filed.
+
+Filed as `docs/ui-prompts/results/SH-06-v1.jpg`: FLUX.1-schnell, seed 807,
+2048×256, webp transcode to JPEG quality 95 4:4:4 plus a ground snap of
+the model's pink field (within 60 of (251,1,130)) to exact `#FF00FF`.
+The Flow browser session (`tools/flow-batch/run.py`) is unreachable from
+the build environment, so prompt ID SH-06 ran on an image model with
+the same design brief — never hand-drawn. Filed bytes are model output
+plus the documented normalisation; the ME-08 reference design rides in
+the prompt text (helmet slit visor `#00E5FF`, welded `#FF6B35`
+pauldron stripe, compact jetpack, slung rifle, chunky olive/steel
+plates, side-on facing right).
 
 ```text
-Generate a specimen sheet, not a scene. Eleven pixel art game character frames in one row,
-left to right, each 80 by 110 logical pixels, side-on facing right, on a flat solid #FF00FF
-background. The same rugged salvage soldier in every cell: helmet with a slit visor glowing
-#00E5FF, shoulder pauldron with a welded #FF6B35 stripe, a compact jetpack on the back, one
-hand resting on a slung rifle. Heavy 1-pixel #0b0f1a outline around the whole silhouette,
-two-tone shading with 1-bit dithering on the metal, no soft gradients, no glow bleed.
-Frames in order: idle; idle breath (torso one pixel higher, front heel lifted); run
-contact (front leg forward-down, back leg toe-off behind); run mid-stance; run opposite
-contact; run swing-through (front knee high); jet tuck (both knees up); jet deep tuck;
-crouch (folded legs, body lowered); fall dangle (legs straight down, toes pointed); dead
-(lying horizontal, visor dark, pauldron stripe still visible). Chunky 32-bit era pixel art
-at 8x pixel pitch, orthographic side view.
-Flat #FF00FF background, no text or lettering, strict pixel grid with hard edges,
-no anti-aliasing, no blur, no gradients, palette #0b0f1a #16213a #2a3550 #4a5a7f #00E5FF
-#a5f3fc #FF6B35 #eab308 #a3e635 #ef4444 #e8ecf4 #8a94a8 only.
+Pixel-art video game sprite sheet: eleven soldier sprites in ONE single
+horizontal row left to right, evenly spaced with gaps, all in strict
+side-view profile facing right, feet aligned on one baseline, heads at
+one height. Flat solid uniform vivid magenta background RGB 255 0 255 on
+every pixel behind and between the soldiers, no shading, no vignette, no
+floor, no shadows, no texture. The same chunky salvage soldier eleven
+times: olive drab armor vest, steel-gray arm and leg plates, big shoulder
+pauldron with a bright orange stripe, helmet with a glowing cyan visor
+slit, compact gray jetpack on the back, dark rifle held across the chest.
+Left to right: 1 standing idle, 2 idle with heel raised, 3 running left
+leg forward, 4 running legs passing, 5 running right leg forward,
+6 running knee high, 7 jet tuck knees up, 8 jet deep tuck, 9 low crouch,
+10 falling legs straight down, 11 lying flat dead with dark visor.
+Chunky 32-bit pixel art, hard square pixels, thick dark outlines, flat
+cel shading. No text, no logos, no watermark, no borders.
 ```
 
 **Ship as:** `soldier.idle/.idle.1`, `soldier.run.0..3`, `soldier.jet/.jet.1`,
-`soldier.crouch`, `soldier.fall`, `soldier.dead` via `tools/slice-soldier.js` (fixed 11-cell
-split, no re-boxing: every card shares one screen position so the walk cycle cannot pop).
-The three palette variants (player cyan, enemy orange, neutral third family) ride the
-existing roster tint at paint time, not the sheet — one master, three families. The jet
-exhaust flame is live `fx.flame.*` art while thrusting, never baked into the tuck cards.
+`soldier.crouch`, `soldier.fall`, `soldier.dead` via `tools/slice-soldier.js`
+(gutter split into fourteen spans, eleven mapped per the span plan,
+uniform fit into 80×110 bottom-aligned: every card shares one ground
+line so the walk cycle cannot pop; `soldier.dead` bakes flat at slice
+time — span 9 is an upright image-model span rotated 90° CCW to lie
+flat (head-left/feet-right, chest up) with the visor cyan remapped to
+palette near-black, a rigid transpose of filed model bytes, no hand
+pixels; a native lying image-model cell (`SH-06-dead`) stays queued as
+the future fallback). The three palette variants (player
+cyan, enemy orange, neutral third family) ride the existing roster tint
+at paint time, not the sheet — one master, three families. The jet
+exhaust flame is live `fx.flame.*` art while thrusting, never baked into
+the tuck cards.
 
 ---
 

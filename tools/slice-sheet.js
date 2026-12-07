@@ -512,8 +512,12 @@ function decodeJpeg(buf) {
         if (hi < 1 || hi > 2 || vi < 1 || vi > 2) {
           err(`JPEG sampling ${hi}x${vi} is unsupported — expected factors 1-2.`);
         }
-        if (tq > 3 || quant[tq] === null) {
-          err(`JPEG component ${id} references a missing quantisation table.`);
+        // Range only: the table itself may be defined after the frame
+        // header (some model encoders emit SOF before DQT), so the
+        // defined-check waits until the scan header, where the JPEG
+        // contract requires every table to exist.
+        if (tq > 3) {
+          err(`JPEG component ${id} references quantisation table ${tq} — expected 0-3.`);
         }
         comps.push({ id, hi, vi, tq });
       }
@@ -548,6 +552,9 @@ function decodeJpeg(buf) {
         }
         if (huffDC[td] === null || (sof.comps.length > 1 && huffAC[ta] === null)) {
           err("JPEG scan references a missing Huffman table.");
+        }
+        if (quant[sof.comps[idx].tq] === null) {
+          err(`JPEG component ${cs} references a missing quantisation table.`);
         }
         scanComps.push({ comp: sof.comps[idx], td, ta });
       }

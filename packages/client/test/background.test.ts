@@ -8,6 +8,7 @@ import {
   skyGradeFor,
 } from "../src/view/theme";
 import {
+  SKY_DITHER_LEVELS,
   SKY_STEPS,
   VIGNETTE_ALPHA,
   VIGNETTE_BANDS,
@@ -48,17 +49,26 @@ function stubGraphics(): BackgroundPixiGraphics & {
 function stubCtx(): {
   ctx: CanvasRenderingContext2D;
   rects: { x: number; y: number; w: number; h: number }[];
+  styles: string[];
   stops: { offset: number; color: string }[];
   gradientArgs: number[] | null;
 } {
   const rects: { x: number; y: number; w: number; h: number }[] = [];
+  const styles: string[] = [];
   const stops: { offset: number; color: string }[] = [];
   let gradientArgs: number[] | null = null;
+  let current = "#000000";
   const ctx = {
-    fillStyle: "#000000",
+    get fillStyle(): string {
+      return current;
+    },
+    set fillStyle(value: string) {
+      current = String(value);
+    },
     globalAlpha: 1,
     fillRect(x: number, y: number, w: number, h: number): void {
       rects.push({ x, y, w, h });
+      styles.push(current);
     },
     createLinearGradient(x0: number, y0: number, x1: number, y1: number): unknown {
       gradientArgs = [x0, y0, x1, y1];
@@ -72,6 +82,7 @@ function stubCtx(): {
   return {
     ctx,
     rects,
+    styles,
     stops,
     get gradientArgs(): number[] | null {
       return gradientArgs;
@@ -187,13 +198,15 @@ describe("vignette and lights probes", () => {
 });
 
 describe("sky and vignette painters", () => {
-  it("paints SKY_STEPS full-width bands covering 0..h in theme top color", () => {
+  it("paints quantised dither bands covering 0..h in theme top color", () => {
     for (const name of ["kilima", "dune", "frostbite"] as const) {
       const graphics = stubGraphics();
       paintSkyPixi(graphics, 640, 360, name);
-      expect(graphics.rects).toHaveLength(SKY_STEPS);
+      // SKY_STEPS full-width bands plus checkerboard dither rows.
+      expect(graphics.rects.length).toBeGreaterThanOrEqual(SKY_STEPS);
       let covered = 0;
-      for (const rect of graphics.rects) {
+      for (let i = 0; i < SKY_STEPS; i += 1) {
+        const rect = graphics.rects[i];
         expect(rect.x).toBe(0);
         expect(rect.w).toBe(640);
         covered = Math.max(covered, rect.y + rect.h);
@@ -204,20 +217,29 @@ describe("sky and vignette painters", () => {
       expect((first >> 16) & 0xff).toBe(top.r);
       expect((first >> 8) & 0xff).toBe(top.g);
       expect(first & 0xff).toBe(top.b);
+      // Dither gradient: at most SKY_DITHER_LEVELS distinct sky fills
+      // (no smooth 32-step ramp).
+      const distinct = new Set(graphics.fills.slice(0, SKY_STEPS) as number[]);
+      expect(distinct.size).toBeLessThanOrEqual(SKY_DITHER_LEVELS);
+      expect(distinct.size).toBeGreaterThan(1);
     }
   });
 
-  it("paints the 2D sky as a top-to-bottom linear gradient", () => {
+  it("paints the 2D sky as quantised bands with dither rows (no gradient)", () => {
     const stub = stubCtx();
     paintSky2D(stub.ctx, 640, 360, "dune");
-    expect(stub.gradientArgs).toEqual([0, 0, 0, 360]);
-    expect(stub.stops).toHaveLength(2);
-    expect(stub.stops[0]).toMatchObject({ offset: 0, color: "#D98A2B" });
-    expect(stub.stops[1]).toMatchObject({ offset: 1, color: "#2A1A0A" });
-    const full = stub.rects.some(
-      (rect) => rect.x === 0 && rect.y === 0 && rect.w === 640 && rect.h === 360,
-    );
-    expect(full).toBe(true);
+    // No linear gradient: hard bands share the Pixi read.
+    expect(stub.gradientArgs).toBeNull();
+    expect(stub.rects.length).toBeGreaterThanOrEqual(SKY_STEPS);
+    for (let i = 0; i < SKY_STEPS; i += 1) {
+      expect(stub.rects[i].x).toBe(0);
+      expect(stub.rects[i].w).toBe(640);
+    }
+    const distinct = new Set(stub.styles.slice(0, SKY_STEPS));
+    expect(distinct.size).toBeLessThanOrEqual(SKY_DITHER_LEVELS);
+    expect(distinct.size).toBeGreaterThan(1);
+    // 2D painter restores the caller's fillStyle.
+    expect(stub.ctx.fillStyle).toBe("#000000");
   });
 
   it("ramps the vignette to VIGNETTE_ALPHA at the rim, center untouched", () => {

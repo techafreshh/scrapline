@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "app": "scrapline",
+    "version": 1,
+    "family": "backdrop"
+  },
+  "frames": {
+    "backdrop.kilima.sky": {
+      "file": "backdrop/backdrop-kilima-sky.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.kilima.clouds": {
+      "file": "backdrop/backdrop-kilima-clouds.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.kilima.far": {
+      "file": "backdrop/backdrop-kilima-far.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.kilima.mid": {
+      "file": "backdrop/backdrop-kilima-mid.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.kilima.foreground": {
+      "file": "backdrop/backdrop-kilima-foreground.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.dune.sky": {
+      "file": "backdrop/backdrop-dune-sky.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.dune.clouds": {
+      "file": "backdrop/backdrop-dune-clouds.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.dune.far": {
+      "file": "backdrop/backdrop-dune-far.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.dune.mid": {
+      "file": "backdrop/backdrop-dune-mid.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.dune.foreground": {
+      "file": "backdrop/backdrop-dune-foreground.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.frostbite.sky": {
+      "file": "backdrop/backdrop-frostbite-sky.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.frostbite.clouds": {
+      "file": "backdrop/backdrop-frostbite-clouds.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.frostbite.far": {
+      "file": "backdrop/backdrop-frostbite-far.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.frostbite.mid": {
+      "file": "backdrop/backdrop-frostbite-mid.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    },
+    "backdrop.frostbite.foreground": {
+      "file": "backdrop/backdrop-frostbite-foreground.png",
+      "x": 0,
+      "y": 0,
+      "w": 64,
+      "h": 32
+    }
+  }
+}

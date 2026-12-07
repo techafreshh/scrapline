@@ -10,6 +10,13 @@ import { hexToRgb, skyGradeFor, type SkyGrade, type ThemeName } from "./theme";
 export const VIGNETTE_ALPHA = 0.25;
 /** Full-width horizontal bands in the Pixi sky gradient. */
 export const SKY_STEPS = 32;
+/** Sky dither quantisation levels (issue #488: dither gradient, no
+ * smooth ramp — 8 hard bands, never a 32-step blend). */
+export const SKY_DITHER_LEVELS = 8;
+/** Dither cell width for sky boundary rows in backing-store px. */
+export const SKY_DITHER_CELL_W = 32;
+/** Dither row thickness at each quantised sky boundary (1-2px). */
+export const SKY_DITHER_THICKNESS = 2;
 /** Vignette edge width as a fraction of the smaller canvas dimension. */
 export const VIGNETTE_EDGE_FRACTION = 0.12;
 /** Stepped bands per vignette edge (alpha ramps outward). */
@@ -120,10 +127,29 @@ function skyThemeKey(name: unknown): ThemeName {
 }
 
 /**
- * Paint the full-canvas vertical sky gradient in Pixi. Pixi Graphics
- * has no gradient fill, so SKY_STEPS full-width bands interpolate
- * top (light) to bottom (dark), mirroring the HIGHLIGHT_PX-strip idiom
- * in paintTilesPixi. No-op on non-finite dims.
+ * Quantise a sky gradient position to SKY_DITHER_LEVELS steps (issue
+ * #488: dither gradient, no smooth ramp). Pure.
+ */
+export function skyDitherStep(t: number): number {
+  if (!Number.isFinite(t)) {
+    return 0;
+  }
+  const clamped = Math.min(1, Math.max(0, t));
+  const level = Math.min(
+    SKY_DITHER_LEVELS - 1,
+    Math.floor(clamped * SKY_DITHER_LEVELS),
+  );
+  return level / (SKY_DITHER_LEVELS - 1);
+}
+
+/**
+ * Paint the full-canvas vertical sky dither gradient in Pixi (issue
+ * #488). Pixi Graphics has no gradient fill, so SKY_STEPS full-width
+ * bands quantise to SKY_DITHER_LEVELS hard stops (no smooth ramp),
+ * plus a SKY_DITHER_THICKNESS-px checkerboard dither row at each
+ * quantised boundary at/above the 25% line (the top-strip reserve
+ * keeps the 12.5% boundary clean so the backdrop strip matches).
+ * No-op on non-finite dims.
  */
 export function paintSkyPixi(
   graphics: BackgroundPixiGraphics,
@@ -137,15 +163,29 @@ export function paintSkyPixi(
   const grade = skyGradeFor(skyThemeKey(themeName));
   const stepH = canvasHeight / SKY_STEPS;
   for (let i = 0; i < SKY_STEPS; i += 1) {
-    const color = skyColorAt(grade, i / (SKY_STEPS - 1));
+    const color = skyColorAt(grade, skyDitherStep(i / (SKY_STEPS - 1)));
     graphics.rect(0, i * stepH, canvasWidth, stepH + 1);
     graphics.fill(skyHexOf(color));
+  }
+  // Ordered-dither rows at quantised boundaries (2px, 32px cells).
+  for (let k = 2; k < SKY_DITHER_LEVELS; k += 1) {
+    const boundaryY = (k / SKY_DITHER_LEVELS) * canvasHeight;
+    const upper = skyHexOf(skyColorAt(grade, (k - 1) / (SKY_DITHER_LEVELS - 1)));
+    const lower = skyHexOf(skyColorAt(grade, k / (SKY_DITHER_LEVELS - 1)));
+    let col = 0;
+    for (let sx = 0; sx < canvasWidth; sx += SKY_DITHER_CELL_W) {
+      const w = Math.min(SKY_DITHER_CELL_W, canvasWidth - sx);
+      graphics.rect(sx, boundaryY - 1, w + 1, SKY_DITHER_THICKNESS);
+      graphics.fill(col % 2 === 0 ? upper : lower);
+      col += 1;
+    }
   }
 }
 
 /**
- * Paint the full-canvas vertical sky gradient on a 2D canvas via a
- * linear gradient over the same two stops. Mirrors paintSkyPixi.
+ * Paint the full-canvas vertical sky dither gradient on a 2D canvas:
+ * quantised bands plus checkerboard dither rows (mirrors paintSkyPixi,
+ * no linear gradient so both backends share the hard-band read).
  * No-op on non-finite dims; restores fillStyle afterwards.
  */
 export function paintSky2D(
@@ -160,11 +200,25 @@ export function paintSky2D(
   const grade = skyGradeFor(skyThemeKey(themeName));
   const prev = ctx.fillStyle;
   try {
-    const gradient = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-    gradient.addColorStop(0, grade.top);
-    gradient.addColorStop(1, grade.bottom);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+    const stepH = canvasHeight / SKY_STEPS;
+    for (let i = 0; i < SKY_STEPS; i += 1) {
+      const color = skyColorAt(grade, skyDitherStep(i / (SKY_STEPS - 1)));
+      ctx.fillStyle = `rgb(${color.r},${color.g},${color.b})`;
+      ctx.fillRect(0, i * stepH, canvasWidth, stepH + 1);
+    }
+    for (let k = 2; k < SKY_DITHER_LEVELS; k += 1) {
+      const boundaryY = (k / SKY_DITHER_LEVELS) * canvasHeight;
+      const upper = skyColorAt(grade, (k - 1) / (SKY_DITHER_LEVELS - 1));
+      const lower = skyColorAt(grade, k / (SKY_DITHER_LEVELS - 1));
+      let col = 0;
+      for (let sx = 0; sx < canvasWidth; sx += SKY_DITHER_CELL_W) {
+        const w = Math.min(SKY_DITHER_CELL_W, canvasWidth - sx);
+        const pick = col % 2 === 0 ? upper : lower;
+        ctx.fillStyle = `rgb(${pick.r},${pick.g},${pick.b})`;
+        ctx.fillRect(sx, boundaryY - 1, w + 1, SKY_DITHER_THICKNESS);
+        col += 1;
+      }
+    }
   } finally {
     ctx.fillStyle = prev;
   }

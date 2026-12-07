@@ -20,7 +20,6 @@ import {
   paintVignettePixi,
   skyColorAt,
   skyCoversViewport,
-  skyDitherStep,
   skyTopRgb,
   type BackgroundPixiGraphics,
 } from "../src/view/background";

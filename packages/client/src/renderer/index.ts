@@ -36,7 +36,6 @@ import {
   EXPLOSION_DEBRIS_COUNT,
   EXPLOSION_FLASH_COUNT,
   EXPLOSION_SMOKE_COUNT,
-  IMPACT_COUNT,
   JET_PER_FRAME,
   MAX_PARTICLES,
   MUZZLE_COUNT,
@@ -52,6 +51,7 @@ import {
   spawnMuzzleFlash,
   spawnPickupSparkle,
   spawnProjectileTrail,
+  spawnTeamDebris,
   updateParticles,
   type Particle,
 } from "../fx/particles";
@@ -209,7 +209,10 @@ import {
   soldierKeepsAuthoredHues,
   soldierSpriteFile,
   soldierSpriteKey,
+  soldierTintCss,
+  soldierTintHex,
   soldierTintHue,
+  soldierWeaponLength,
   tintSoldierPixel,
 } from "../render/soldier";
 import {
@@ -2250,12 +2253,14 @@ export interface Tracer {
   width: number;
   ttl: number;
   life: number;
-  /** Pixi-hex team paint (barrelColor twin, optional for probe literals). */
+  /** Pixi-hex team paint (tail tint, optional for probe literals). */
   color?: number;
-  /** Canvas2d team paint (barrelCss twin). */
+  /** Canvas2d team paint (tail tint twin). */
   css?: string;
   /** Firing weapon id (drives sniper thin/fast + scoped suppression). */
   weapon?: string;
+  /** Shotgun dim marker: per-pellet lines paint at TRACER_DIM_ALPHA. */
+  dim?: boolean;
 }
 
 /** One short-lived muzzle flash in world coords. */
@@ -2264,6 +2269,23 @@ export interface Muzzle {
   y: number;
   ttl: number;
   life: number;
+  /** Firing weapon id (drives the weapon-scaled flash card). */
+  weapon?: string;
+}
+
+/** One single-frame impact flare at a world hit point (issue #489). */
+export interface Flare {
+  x: number;
+  y: number;
+  ttl: number;
+  life: number;
+}
+
+/** Minimal immediate-pass surface for additive fx (muzzle/flare dots). */
+export interface AdditiveGraphics {
+  clear(): unknown;
+  circle(x: number, y: number, r: number): unknown;
+  fill(style: number | { color?: number; alpha?: number }): unknown;
 }
 
 /** One impact spark in world coords (static offset, fades out). */
@@ -2782,7 +2804,14 @@ function paintFramePixi(
   tilesBaked = false,
   bounceLive = false,
   scorches: readonly Scorch[] = [],
+  flares: readonly Flare[] = [],
+  additive?: AdditiveGraphics | null,
 ): void {
+  // Additive fx surface (issue #489): the dedicated ADD-blend layer
+  // when the Pixi backend supplies one, else the world graphics (the
+  // canvas2d backend scopes "lighter" around its own muzzle/flare
+  // block instead). Never a fullscreen filter (issue #472).
+  const addG: AdditiveGraphics = additive ?? graphics;
   // Pack-sprite parity (issue #281): player bodies live in the per-index
   // Pixi container nodes, but the immediate pass still resolves the same
   // live textures drawCharacter2D paints (liveSoldierTexture for the
@@ -2824,6 +2853,15 @@ function paintFramePixi(
   // paint into the foreground node above it. Both clear every frame.
   back.clear();
   graphics.clear();
+  // The dedicated additive layer clears with the world pass when it
+  // is a separate node (same no-op when it aliases the world pass).
+  try {
+    if (addG !== graphics) {
+      addG.clear();
+    }
+  } catch {
+    // Clear best-effort only: stale additive dots fade in one draw.
+  }
   paintSkyPixi(back, canvasWidth, canvasHeight, activeTheme.name);
   const arena = projectCamera(cam, canvasWidth, canvasHeight, 0, 0);
   back.rect(arena.x, arena.y, frame.arena.width * cam.scale, frame.arena.height * cam.scale);
@@ -2984,28 +3022,36 @@ function paintFramePixi(
     });
   }
   for (const tracer of tracers) {
-    const color = tracer.color ?? 0xfde047;
-    const alpha = tracerOpacity(tracer);
-    // Fading tail: a wider dim underlay in the team paint (issue #460).
+    // Two-stroke tracer (issue #489): the team-colour tail paints first
+    // (core + 2 screen px, 0.35 fade), then the bright near-white core
+    // at full fade with a 2 screen-px floor so bursts read on light
+    // tiles. Shotgun pellets ride TRACER_DIM_ALPHA.
+    const tail = tracer.color ?? 0xfde047;
+    const dimmed = tracer.dim === true ? TRACER_DIM_ALPHA : 1;
+    const alpha = tracerOpacity(tracer) * dimmed;
+    const core = Math.max(2, tracer.width * cam.scale);
     graphics.moveTo(px(tracer.x1), py(tracer.y1));
     graphics.lineTo(px(tracer.x2), py(tracer.y2));
     graphics.stroke({
-      width: tracer.width * 2.5,
-      color,
+      width: core + 2,
+      color: tail,
       alpha: alpha * 0.35,
       cap: "round",
     });
-    // Thin bright core: the full-alpha team line spanning muzzle->impact.
+    // Bright core: the full-alpha near-white line spanning muzzle->impact.
     graphics.moveTo(px(tracer.x1), py(tracer.y1));
     graphics.lineTo(px(tracer.x2), py(tracer.y2));
     graphics.stroke({
-      width: tracer.width,
-      color,
+      width: core,
+      color: TRACER_CORE_HEX,
       alpha,
       cap: "round",
     });
   }
   for (const muzzle of muzzles) {
+    // Weapon-scaled flash (issue #489): the halo plus a dot sized from
+    // the gun length, painted into the additive pass so it blooms
+    // without touching the world pass (never a fullscreen filter).
     paintGlowHaloPixi(
       graphics,
       px(muzzle.x),
@@ -3014,8 +3060,15 @@ function paintFramePixi(
       cam.scale,
       0xfff7cc,
     );
-    graphics.circle(px(muzzle.x), py(muzzle.y), 4);
-    graphics.fill({ color: 0xfff7cc, alpha: tracerOpacity(muzzle) });
+    const muzzleR = Math.max(4, muzzleSizeFor(muzzle.weapon, cam.scale) / 2);
+    addG.circle(px(muzzle.x), py(muzzle.y), muzzleR);
+    addG.fill({ color: 0xfff7cc, alpha: tracerOpacity(muzzle) });
+  }
+  for (const flare of flares) {
+    // Single-frame impact flare (issue #489): a 3px additive dot at the
+    // hit point riding the same fade as every other transient.
+    addG.circle(px(flare.x), py(flare.y), 3);
+    addG.fill({ color: 0xfff7cc, alpha: tracerOpacity(flare) });
   }
   for (const spark of sparks) {
     graphics.circle(px(spark.x), py(spark.y), 2);
@@ -4274,6 +4327,7 @@ function paintFrame2D(
   hurtPulse: number = 0,
   ambient: AmbientBed | null = null,
   scorches: readonly Scorch[] = [],
+  flares: readonly Flare[] = [],
 ): void {
   const px = (x: number): number => projectCamera(cam, canvasWidth, canvasHeight, x, 0).x;
   const py = (y: number): number => projectCamera(cam, canvasWidth, canvasHeight, 0, y).y;
@@ -4504,24 +4558,28 @@ function paintFrame2D(
   }
   let tracerSalt = 0;
   for (const tracer of tracers) {
-    const css = tracer.css ?? "#fde047";
-    const alpha = tracerOpacity(tracer);
-    // Fading tail: a wider dim underlay in the team paint (issue #460).
+    // Two-stroke tracer (issue #489): the team-colour tail paints first
+    // (core + 2 screen px, 0.35 fade), then the bright near-white core
+    // at full fade with a 2 screen-px floor so bursts read on light
+    // tiles. Shotgun pellets ride TRACER_DIM_ALPHA.
+    const tail = tracer.css ?? "#fde047";
+    const alpha = tracerOpacity(tracer) * (tracer.dim === true ? TRACER_DIM_ALPHA : 1);
+    const core = Math.max(2, tracer.width * cam.scale);
     ctx.save();
     ctx.globalAlpha = alpha * 0.35;
-    ctx.strokeStyle = css;
-    ctx.lineWidth = tracer.width * 2.5;
+    ctx.strokeStyle = tail;
+    ctx.lineWidth = core + 2;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(px(tracer.x1), py(tracer.y1));
     ctx.lineTo(px(tracer.x2), py(tracer.y2));
     ctx.stroke();
     ctx.restore();
-    // Thin bright core: the full-alpha team line muzzle->impact.
+    // Bright core: the full-alpha near-white line muzzle->impact.
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = css;
-    ctx.lineWidth = tracer.width;
+    ctx.strokeStyle = TRACER_CORE_CSS;
+    ctx.lineWidth = core;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(px(tracer.x1), py(tracer.y1));
@@ -4548,33 +4606,72 @@ function paintFrame2D(
     }
     tracerSalt += 1;
   }
-  let muzzleSalt = 0;
-  for (const muzzle of muzzles) {
-    ctx.save();
-    paintGlowHalo2D(ctx, px(muzzle.x), py(muzzle.y), MUZZLE_HALO_R, cam.scale, "#fff7cc");
-    ctx.globalAlpha = tracerOpacity(muzzle);
-    ctx.fillStyle = "#fff7cc";
-    ctx.beginPath();
-    ctx.arc(px(muzzle.x), py(muzzle.y), 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    // Pack muzzle card over the vector dot (issue #425): cycles the
-    // muzzle run so repeat fire flickers instead of holding one card.
-    try {
+  // Additive muzzle/flare pass (issue #489): "lighter" scoped to this
+  // block only (save/restore per paintLights2D) so flashes bloom without
+  // ever washing the frame (issue #472). Muzzle cards scale with the
+  // firing weapon; flares paint one fx.flash.1 card plus a 3px dot.
+  ctx.save();
+  try {
+    ctx.globalCompositeOperation = "lighter";
+    let muzzleSalt = 0;
+    for (const muzzle of muzzles) {
+      const size = muzzleSizeFor(muzzle.weapon, cam.scale);
+      const dotR = Math.max(4, size / 2);
       ctx.save();
+      paintGlowHalo2D(ctx, px(muzzle.x), py(muzzle.y), MUZZLE_HALO_R, cam.scale, "#fff7cc");
       ctx.globalAlpha = tracerOpacity(muzzle);
-      paintCombatFxSprite(
-        ctx,
-        combatFxOverlayKey("muzzle", muzzleSalt),
-        px(muzzle.x),
-        py(muzzle.y),
-        14 * cam.scale,
-      );
+      ctx.fillStyle = "#fff7cc";
+      ctx.beginPath();
+      ctx.arc(px(muzzle.x), py(muzzle.y), dotR, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
-    } catch {
-      // Overlay best-effort only: the vector dot stays.
+      // Pack muzzle card over the vector dot (issue #425): cycles the
+      // muzzle run so repeat fire flickers instead of holding one card.
+      try {
+        ctx.save();
+        ctx.globalAlpha = tracerOpacity(muzzle);
+        paintCombatFxSprite(
+          ctx,
+          combatFxOverlayKey("muzzle", muzzleSalt),
+          px(muzzle.x),
+          py(muzzle.y),
+          size,
+        );
+        ctx.restore();
+      } catch {
+        // Overlay best-effort only: the vector dot stays.
+      }
+      muzzleSalt += 1;
     }
-    muzzleSalt += 1;
+    let flareSalt = 0;
+    for (const flare of flares) {
+      ctx.save();
+      ctx.globalAlpha = tracerOpacity(flare);
+      ctx.fillStyle = "#fff7cc";
+      ctx.beginPath();
+      ctx.arc(px(flare.x), py(flare.y), 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Pack flare card over the vector dot (issue #425): the light
+      // card reads the hit point for one frame. Silent no-op pre-decode.
+      try {
+        ctx.save();
+        ctx.globalAlpha = tracerOpacity(flare);
+        paintCombatFxSprite(
+          ctx,
+          combatFxOverlayKey("flash", flareSalt),
+          px(flare.x),
+          py(flare.y),
+          12 * cam.scale,
+        );
+        ctx.restore();
+      } catch {
+        // Overlay best-effort only: the vector dot stays.
+      }
+      flareSalt += 1;
+    }
+  } finally {
+    ctx.restore();
   }
   let sparkSalt = 0;
   for (const spark of sparks) {
@@ -4880,6 +4977,18 @@ export function burstPosition(burst: Burst): { x: number; y: number } {
 
 /** Tracer line width in world px. */
 const TRACER_WIDTH = 2;
+/** Bright tracer core paint: near-white so bursts read on light tiles (Pixi hex). */
+export const TRACER_CORE_HEX = 0xe8ecf4;
+/** Bright tracer core paint (canvas2d CSS twin). */
+export const TRACER_CORE_CSS = "#e8ecf4";
+/** Shotgun dim factor: per-pellet lines fade faster so the volley reads dimmer. */
+export const TRACER_DIM_ALPHA = 0.65;
+/** Impact-flare lifetime in draws: a single-frame hit read (issue #489). */
+export const FLARE_TTL = 1;
+/** Cap on live impact flares (oldest dropped first). */
+export const MAX_FLARES = 32;
+/** Full-tier impact density: vector sparks plus pooled particles per kept hit. */
+export const FULL_IMPACT_COUNT = 5;
 
 /** Fade fraction for a tracer or muzzle (post-decrement, so < 1 on frame one). */
 export function tracerOpacity(fx: { ttl: number; life: number }): number {
@@ -4962,13 +5071,14 @@ export function tracerWithinViewport(
  * Each tracer origin is overridden to the shooter's frame barrel tip
  * (falling back to shot.ox/oy only when the shooter row is absent), so
  * the tracer origin, the muzzle flash, and the drawn gun tip coincide
- * by construction. Tracers carry the shooter's team paint (issue #460:
- * local pale, enemies warm red) and the firing weapon; snipers draw a
- * thin fast line (width 1, SNIPER_TRACER_TTL) and scoped snipers draw
- * no line at all. Segments longer than maxTracerLen (default: the
- * arena diagonal) are dropped by the viewport-diagonal guard, so a
- * bad endpoint can never stretch into a full-screen streak (issue
- * #472). Pure: no DOM, no clock, so unit-testable under node.
+ * by construction. Tracers carry the shooter's roster tint (issue #489:
+ * local cyan #00E5FF, enemies warm) on the tail under a bright core;
+ * snipers draw a thin fast line (width 1, SNIPER_TRACER_TTL), shotguns
+ * draw thin dim per-pellet lines (width 1, dim marker), and scoped
+ * snipers draw no line at all. Segments longer than maxTracerLen
+ * (default: the arena diagonal) are dropped by the viewport-diagonal
+ * guard, so a bad endpoint can never stretch into a full-screen streak
+ * (issue #472). Pure: no DOM, no clock, so unit-testable under node.
  */
 export function spawnShots(
   tracers: Tracer[],
@@ -4995,18 +5105,20 @@ export function spawnShots(
         : false;
     if (!scoped) {
       const sniper = shot.weapon === "sniper";
+      const dim = shot.weapon === "shotgun";
       const ttl = sniper ? SNIPER_TRACER_TTL : TRACER_TTL;
       const tracer: Tracer = {
         x1: origin.x,
         y1: origin.y,
         x2: shot.x,
         y2: shot.y,
-        width: sniper ? 1 : TRACER_WIDTH,
+        width: sniper || dim ? 1 : TRACER_WIDTH,
         ttl,
         life: ttl,
-        color: shooter !== undefined ? barrelColor(shooter.index) : 0xfde047,
-        css: shooter !== undefined ? barrelCss(shooter.index) : "#fde047",
+        color: shooter !== undefined ? soldierTintHex(shooter.index) : 0xfde047,
+        css: shooter !== undefined ? soldierTintCss(shooter.index) : "#fde047",
         weapon: typeof shot.weapon === "string" ? shot.weapon : "pistol",
+        dim,
       };
       // Viewport-diagonal guard (issue #472): over-long or
       // non-finite segments never enter the pool, so neither the
@@ -5025,7 +5137,13 @@ export function spawnShots(
       const shooter = frame.players[shot.shooter];
       const tip =
         shooter !== undefined ? shooter.barrel : { x: shot.ox, y: shot.oy };
-      muzzles.push({ x: tip.x, y: tip.y, ttl: MUZZLE_TTL, life: MUZZLE_TTL });
+      muzzles.push({
+        x: tip.x,
+        y: tip.y,
+        ttl: MUZZLE_TTL,
+        life: MUZZLE_TTL,
+        weapon: typeof shot.weapon === "string" ? shot.weapon : "pistol",
+      });
       while (muzzles.length > MAX_MUZZLES) {
         muzzles.shift();
       }
@@ -5064,6 +5182,49 @@ export function ageScorch(scorches: Scorch[]): void {
       scorches.splice(i, 1);
     }
   }
+}
+
+/**
+ * Convert kept impact points into single-frame flares (issue #489): one
+ * flare per point, capped at MAX_FLARES (oldest dropped first).
+ * Pure: no DOM, no clock, so unit-testable under node.
+ */
+export function spawnFlares(
+  flares: Flare[],
+  points: ReadonlyArray<{ x: number; y: number }>,
+): void {
+  for (const point of points) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+      continue;
+    }
+    flares.push({ x: point.x, y: point.y, ttl: FLARE_TTL, life: FLARE_TTL });
+    while (flares.length > MAX_FLARES) {
+      flares.shift();
+    }
+  }
+}
+
+/** Age flares one draw: decrement TTLs, drop expired entries. */
+export function ageFlare(flares: Flare[]): void {
+  for (let i = flares.length - 1; i >= 0; i -= 1) {
+    const flare = flares[i] as Flare;
+    flare.ttl -= 1;
+    if (flare.ttl <= 0) {
+      flares.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Weapon-scaled muzzle card diameter in screen px (issue #489): the
+ * per-weapon gun length times 1.1 under the camera scale, floored to 8
+ * screen px so sidearms still flash at 1x. Pure: no DOM, no clock.
+ */
+export function muzzleSizeFor(weapon: unknown, scale: number): number {
+  const id = (typeof weapon === "string" ? weapon : "pistol") as WeaponId;
+  const length = soldierWeaponLength(id);
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return Math.max(8, length * 1.1 * s);
 }
 
 /**
@@ -5369,6 +5530,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
   const muzzles: Muzzle[] = [];
   const sparks: Spark[] = [];
   const bursts: Burst[] = [];
+  // Single-frame impact flares at kept hit points (issue #489):
+  // capped like every other transient, painted on both backends.
+  const flares: Flare[] = [];
   // Lingering scorch decals at world impact points (issue #460):
   // capped like every other transient, painted under sparks/particles.
   const scorches: Scorch[] = [];
@@ -5605,12 +5769,14 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     // red blood puff (issue #460) so flesh reads apart from wall sparks.
     for (const detail of damages ?? []) {
       if (hitBurstTierFor(detail, now, lastFullBurstMs) === "full") {
-        spawnSparks(sparks, [detail]);
-        spawnImpact(particles, detail.x, detail.y);
-        fxImpactCount += IMPACT_COUNT;
+        spawnSparks(sparks, [detail], FULL_IMPACT_COUNT);
+        spawnImpact(particles, detail.x, detail.y, undefined, undefined, FULL_IMPACT_COUNT);
+        spawnFlares(flares, [detail]);
+        fxImpactCount += FULL_IMPACT_COUNT;
         spawnScorch(scorches, detail.x, detail.y, 5);
         if (detail.victim >= 0) {
           spawnBlood(particles, detail.x, detail.y);
+          spawnTeamDebris(particles, detail.x, detail.y, soldierTintHex(detail.victim), soldierTintCss(detail.victim));
         }
         if (isLocalDamage(detail)) {
           lastFullBurstMs = now;
@@ -5628,6 +5794,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         fxImpactCount += IMPACT_MINOR;
         if (detail.victim >= 0) {
           spawnBlood(particles, detail.x, detail.y);
+          spawnTeamDebris(particles, detail.x, detail.y, soldierTintHex(detail.victim), soldierTintCss(detail.victim));
         }
       }
     }
@@ -5638,8 +5805,9 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     const fxWallTheme = resolveTileTheme();
     const wallShots = wallHitShots(shots ?? [], damages ?? [], map ?? null);
     for (const shot of wallShots) {
-      spawnImpact(particles, shot.x, shot.y, fxWallTheme.baseHex, fxWallTheme.base);
-      fxImpactCount += IMPACT_COUNT;
+      spawnImpact(particles, shot.x, shot.y, fxWallTheme.baseHex, fxWallTheme.base, FULL_IMPACT_COUNT);
+      spawnFlares(flares, [shot]);
+      fxImpactCount += FULL_IMPACT_COUNT;
       fxImpactTintHex = fxWallTheme.baseHex;
       fxImpactCss = fxWallTheme.base;
       spawnScorch(scorches, shot.x, shot.y, 5);
@@ -5703,6 +5871,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     }
     ageFx(tracers, muzzles);
     ageHitFx(sparks, bursts, victimFlash);
+    ageFlare(flares);
     ageScorch(scorches);
     updateParticles(particles);
     const theme = resolveTileTheme();
@@ -5908,9 +6077,26 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           width: t.width,
           color: t.color ?? 0xfde047,
           css: t.css ?? "#fde047",
+          core: TRACER_CORE_HEX,
+          coreCss: TRACER_CORE_CSS,
+          tail: t.color ?? 0xfde047,
+          tailCss: t.css ?? "#fde047",
+          dim: t.dim === true,
           weapon: t.weapon ?? "pistol",
         })),
-        muzzle: muzzles.map((m) => ({ x: m.x, y: m.y, ttl: m.ttl })),
+        muzzle: muzzles.map((m) => ({
+          x: m.x,
+          y: m.y,
+          ttl: m.ttl,
+          weapon: m.weapon ?? "pistol",
+          size: muzzleSizeFor(m.weapon, cam.scale),
+        })),
+        flares: flares.map((f) => ({
+          x: f.x,
+          y: f.y,
+          ttl: f.ttl,
+          opacity: tracerOpacity(f),
+        })),
         scorches: scorches.map((s) => ({
           x: s.x,
           y: s.y,
@@ -6212,6 +6398,21 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
     app.stage.addChild(backGraphics);
     const graphics = new mod.Graphics();
     app.stage.addChild(graphics);
+    // Dedicated additive fx layer (issue #489): muzzle flashes and
+    // impact flares paint here with ADD blending so they bloom without
+    // ever washing the frame (no fullscreen filter, issue #472).
+    // Best-effort: a shorn stage keeps the world pass as the surface.
+    let fxAdd: AdditiveGraphics | null = null;
+    try {
+      const add = new mod.Graphics() as unknown as AdditiveGraphics & {
+        blendMode?: unknown;
+      };
+      add.blendMode = "add";
+      (app.stage as unknown as { addChild(child: unknown): unknown }).addChild(add);
+      fxAdd = add;
+    } catch {
+      fxAdd = null;
+    }
     // Dedicated fx container above the world graphics: Pixi emitters
     // (pixi-v8-particles) paint additive glow here while the pooled
     // circles in paintFramePixi stay the probe-visible path.
@@ -6445,6 +6646,8 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
           tilesBaked,
           bounceLive,
           scorches.slice(),
+          flares.slice(),
+          fxAdd,
         );
         // High-quality Pixi glow pass (best-effort): glow on the fx
         // layer only. The stage and world layers always clear (issue
@@ -6524,7 +6727,7 @@ export async function createRenderer(canvas: HTMLCanvasElement): Promise<Rendere
         // composed geometry is drawn immediately in paintFrame2D.
         ensurePlayerNodes(playerNodes, null, null, frame.players.length);
         publishFrameProbes(playerNodes, frame, cam, logicalW, logicalH, muzzles, anims);
-        paintFrame2D(ctx, frame, cam, layers, flashes.slice(), tracers.slice(), muzzles.slice(), sparks.slice(), bursts.slice(), particles.slice(), victimFlash, logicalW, logicalH, anims, theme, decors, lights, padSquash, shockwaves.slice(), nowMs, quality, hurtPulse, ambientBed, scorches.slice());
+        paintFrame2D(ctx, frame, cam, layers, flashes.slice(), tracers.slice(), muzzles.slice(), sparks.slice(), bursts.slice(), particles.slice(), victimFlash, logicalW, logicalH, anims, theme, decors, lights, padSquash, shockwaves.slice(), nowMs, quality, hurtPulse, ambientBed, scorches.slice(), flares.slice());
       },
     };
   }

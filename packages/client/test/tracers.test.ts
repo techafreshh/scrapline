@@ -9,11 +9,14 @@ import {
   MAX_MUZZLES,
   MAX_TRACERS,
   SNIPER_TRACER_TTL,
+  TRACER_CORE_CSS,
+  TRACER_CORE_HEX,
   TRACER_TTL,
   ageFx,
   describeFrame,
   firstShotPerShooter,
   isUsableFxImageSize,
+  muzzleSizeFor,
   spawnShots,
   tracerLength,
   tracerOpacity,
@@ -93,6 +96,78 @@ describe("spawnShots", () => {
     spawnShots(tracers, muzzles, frame, details);
     expect(tracers).toHaveLength(8);
     expect(muzzles).toHaveLength(1);
+  });
+});
+
+describe("tracer weight (issue #489)", () => {
+  it("pairs a bright core with a team-colour tail on rifles", () => {
+    const { frame, details } = rifleShot();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(tracers).toHaveLength(1);
+    const tracer = tracers[0];
+    expect(tracer.width).toBe(2);
+    expect(tracer.color).toBe(0x00e5ff);
+    expect(tracer.css).toBe("#00E5FF");
+    expect(tracer.dim).toBe(false);
+    expect(tracer.ttl).toBe(TRACER_TTL);
+    expect(TRACER_TTL).toBe(3);
+    expect(TRACER_CORE_HEX).toBe(0xe8ecf4);
+    expect(TRACER_CORE_CSS).toBe("#e8ecf4");
+  });
+
+  it("dims shotgun pellets: width 1 with the dim marker, one muzzle", () => {
+    const { frame, details } = shotgunShots();
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    expect(tracers).toHaveLength(8);
+    for (const tracer of tracers) {
+      expect(tracer.width).toBe(1);
+      expect(tracer.dim).toBe(true);
+      expect(tracer.color).toBe(0x00e5ff);
+      expect(tracer.css).toBe("#00E5FF");
+      expect(tracer.ttl).toBe(TRACER_TTL);
+    }
+    expect(muzzles).toHaveLength(1);
+    expect(muzzles[0].weapon).toBe("shotgun");
+  });
+
+  it("paints the enemy tail warm (#FF6B35)", () => {
+    const world = new World({ seed: 7 });
+    world.addPlayer({ x: 100, y: floorY() });
+    world.addPlayer({ x: 500, y: floorY() });
+    world.players[0].weapon = "rifle";
+    world.players[0].magAmmo = WEAPONS.rifle.mag;
+    world.players[0].cooldownTicks = 0;
+    world.players[1].weapon = "rifle";
+    world.players[1].magAmmo = WEAPONS.rifle.mag;
+    world.players[1].cooldownTicks = 0;
+    world.step([
+      { fire: true, aim: 0 },
+      { fire: true, aim: Math.PI },
+    ]);
+    const details = world.drainShotDetails();
+    expect(details.length).toBeGreaterThanOrEqual(2);
+    const frame = describeFrame(world.state, world.map);
+    const tracers: Tracer[] = [];
+    const muzzles: Muzzle[] = [];
+    spawnShots(tracers, muzzles, frame, details);
+    const enemy = tracers.find((t) => t.color === 0xff6b35);
+    expect(enemy?.css).toBe("#FF6B35");
+    expect(enemy?.dim).toBe(false);
+  });
+
+  it("sizes the muzzle card from the weapon with an 8px floor", () => {
+    // 14-22px gun family times 1.1 at unit scale (issue #489).
+    expect(muzzleSizeFor("pistol", 1)).toBeCloseTo(14 * 1.1, 9);
+    expect(muzzleSizeFor("shotgun", 1)).toBeCloseTo(19 * 1.1, 9);
+    expect(muzzleSizeFor("sniper", 1)).toBeCloseTo(22 * 1.1, 9);
+    expect(muzzleSizeFor("rocket", 0.5)).toBeCloseTo(21 * 1.1 * 0.5, 9);
+    expect(muzzleSizeFor("pistol", 0.01)).toBe(8);
+    expect(muzzleSizeFor(undefined, 1)).toBeCloseTo(14 * 1.1, 9);
+    expect(muzzleSizeFor("pistol", Number.NaN)).toBeCloseTo(14 * 1.1, 9);
   });
 });
 

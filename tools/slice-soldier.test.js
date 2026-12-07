@@ -414,6 +414,42 @@ test("sliceSoldier refuses a missing atlas index loudly", () => {
   assert.throws(() => sliceSoldier(tmp), /slice-soldier:emit/);
 });
 
+test("unreadable atlas entry fails the budget walk loudly", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "slice-soldier-"));
+  fs.mkdirSync(path.join(tmp, "characters"), { recursive: true });
+  const manifest = {
+    "soldier.idle": { file: "characters/soldier_idle.png", atlas: "characters.json", w: 80, h: 110 },
+  };
+  const atlas = {
+    meta: { app: "scrapline", version: 1, family: "characters" },
+    frames: {
+      "soldier.idle": { file: "characters/soldier_idle.png", x: 0, y: 0, w: 80, h: 110 },
+    },
+  };
+  fs.writeFileSync(path.join(tmp, "manifest.json"), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(tmp, "characters.json"), JSON.stringify(atlas));
+  const planted = path.join(tmp, "characters", "soldier_idle.png");
+  fs.writeFileSync(planted, Buffer.from("processing"));
+  const origStat = fs.statSync;
+  const boom = new Error(`EACCES: permission denied, stat '${planted}'`);
+  boom.code = "EACCES";
+  fs.statSync = (p, ...args) => {
+    if (p === planted) {
+      throw boom;
+    }
+    return origStat(p, ...args);
+  };
+  try {
+    assert.throws(() => sliceSoldier(tmp), /slice-soldier:emit/);
+    assert.ok(
+      !fs.existsSync(path.join(tmp, "characters", "soldier_walk1.png")),
+      "the gate refuses before writing any card",
+    );
+  } finally {
+    fs.statSync = origStat;
+  }
+});
+
 test("the committed atlas carries the new cards at the staged boxes", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, "manifest.json"), "utf8"));
   const atlas = JSON.parse(fs.readFileSync(path.join(ATLAS_DIR, "characters.json"), "utf8"));

@@ -388,7 +388,7 @@
     position: sticky;
     top: 0;
     background: var(--accent);
-    box-shadow: 0 0 0 var(--spacing-12) var(--color-bg), 0 0 24px rgba(0, 229, 255, 0.75);
+    box-shadow: 0 0 0 var(--spacing-12) var(--color-bg), var(--shadow-warm);
   }
   /* Pressed-state nuance at short heights (issue #396): the sticky
     base above (3 IDs) outranks the base press rule (2 IDs), so below

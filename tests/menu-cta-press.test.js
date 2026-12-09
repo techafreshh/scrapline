@@ -144,7 +144,8 @@ test("static non-active short #quick-play keeps sticky plus halo and glow", () =
   assert.match(declarationValue(body, "background") || "", /var\(--accent\)/);
   const shadow = declarationValue(body, "box-shadow") || "";
   assert.match(shadow, /var\(--color-bg\)/);
-  assert.match(shadow, /0 0 24px/);
+  assert.match(shadow, /var\(--shadow-warm\)|255,\s*107,\s*53/);
+  assert.doesNotMatch(shadow, /0,\s*229,\s*255|00E5FF/i);
 });
 
 test("static base .menu-cta:active still sets the same inset press shadow", () => {

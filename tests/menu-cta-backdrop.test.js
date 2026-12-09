@@ -140,7 +140,8 @@ test("GET /menu.css short block carries the opaque CTA backdrop with sticky inta
   assert.match(declarationValue(body, "background") || "", /var\(--accent\)/);
   const shadow = declarationValue(body, "box-shadow") || "";
   assert.match(shadow, /var\(--color-bg\)/);
-  assert.match(shadow, /0 0 24px/);
+  assert.match(shadow, /var\(--shadow-warm\)|255,\s*107,\s*53/);
+  assert.doesNotMatch(shadow, /0,\s*229,\s*255|00E5FF/i);
 });
 
 test("GET /layers.css raises the sticky CTA above the legacy siblings", async () => {

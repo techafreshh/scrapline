@@ -271,17 +271,6 @@
 .carousel-dot[aria-selected="true"] {
   color: var(--color-cyan);
 }
-/* Profile avatar plate (issue #348): the ME-07 bust crop rides behind
-  the name row; the box reserves the art size so boot never shifts. */
-#stage #menu #profile-avatar,
-#menu #profile-avatar {
-  flex: 0 0 auto;
-  width: 75px;
-  height: 82px;
-  box-sizing: border-box;
-  background-color: var(--color-bg);
-  background-repeat: no-repeat;
-}
 /* Map carousel cards (issue #316): fixed-size boxes side by side with a
   synchronous `selected`-class state (accent border plus slight scale on
   the selected card, dimmed unselected cards, `Best: N` line per card),
@@ -322,62 +311,31 @@
   margin: 0;
   padding: var(--spacing-4) var(--spacing-12);
 }
-/* Profile row baseline grid (issues #359, #440): the avatar, pilot/colour fields,
-  and badge sit on one grid baseline instead of three flex baselines. The avatar
-  and badge span both rows while Pilot/Color labels share column two and the
-  two fields share column three, so each row centres on the same grid lines
-  and the two-row height (~90px) leaves the 720p CTA stack room. Token
-  variables only; boxes stay owned here while the field bevels stay in
-  chrome.css. */
-#stage #menu #profile-row,
-#profile-row {
+/* Menu utility grid (issue #497): the four quiet actions ride a compact
+  2x2 tile grid below the two full-width secondaries, so the column
+  reads as one warm CTA plus two secondaries plus quiet tiles. Boxes
+  and rhythm only; the ghost-pill skins stay in chrome.css and the 44px
+  floor plus the lateral inset carry over from the secondary contract.
+  Token variables only. */
+#stage #menu .menu-utility-grid,
+.menu-utility-grid {
   display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  align-items: center;
-  column-gap: var(--spacing-8);
-  max-width: 100%;
-  row-gap: var(--spacing-8);
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-8);
+  align-items: stretch;
 }
-#stage #menu #profile-avatar,
-#profile-avatar {
-  grid-row: 1 / 3;
-  grid-column: 1;
-  align-self: center;
-}
-#stage #menu #profile-row label[for="profile-name"],
-#profile-row label[for="profile-name"] {
-  grid-row: 1;
-  grid-column: 2;
-}
-#stage #menu #profile-row label[for="profile-palette"],
-#profile-row label[for="profile-palette"] {
-  grid-row: 2;
-  grid-column: 2;
-}
-#stage #menu #profile-name,
-#profile-name {
-  grid-row: 1;
-  grid-column: 3;
+#stage #menu .menu-utility-grid .menu-secondary,
+.menu-utility-grid .menu-secondary {
   min-width: 0;
-  width: 100%;
-  max-width: 100%;
+  min-height: 44px;
+  margin-left: var(--spacing-4);
+  margin-right: var(--spacing-4);
+  padding-left: var(--spacing-4);
+  padding-right: var(--spacing-4);
+  white-space: normal;
 }
-#stage #menu #profile-palette,
-#profile-palette {
-  grid-row: 2;
-  grid-column: 3;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-}
-#stage #menu #profile-badge,
-#profile-badge {
-  grid-row: 1 / 3;
-  grid-column: 4;
-  align-self: center;
-}
-/* Compact short viewports (issue #359): at 1280x720 the wrapped
-  profile row plus the CTA stack must fit without scrolling the
+/* Compact short viewports (issue #359): at 1280x720 the scene head plus
+  the CTA stack must fit without scrolling the
   title out of view. Token variables only; the 116px CTA box (past the 56px floor) and
   the 8px gap floors from the layout/CTA contracts still hold. */
 @media (max-height: 800px) {
@@ -393,10 +351,6 @@
   #stage #menu .menu-cta,
   .menu-cta {
     min-height: 116px;
-  }
-  #stage #menu #profile-row,
-  #profile-row {
-    row-gap: var(--spacing-4);
   }
 }
 /* Short viewports (issue #387): below ~700px the A9 stack overflows
@@ -536,6 +490,22 @@
   color: var(--color-cyan-pale);
   text-shadow: var(--shadow-text);
   white-space: nowrap;
+}
+/* Menu composition (issue #497): the scene head rides the column directly
+  above the CTA, so the stage padding gives way to the column inset and
+  long display names wrap instead of overflowing the 324px card. The 44px
+  title rule above stays intact; boxes stay owned here while the frame art
+  stays in chrome.css. Token variables only. */
+#stage #menu .menu-column .menu-scene-head,
+.menu-column .menu-scene-head {
+  padding: 0 var(--spacing-4);
+  gap: var(--spacing-4);
+}
+#stage #menu .menu-column .menu-scene-title,
+.menu-column .menu-scene-title,
+#stage #menu .menu-column .menu-scene-desc,
+.menu-column .menu-scene-desc {
+  white-space: normal;
 }
 /* Scene stage rhythm (issue #462): the title head pins top-left while
   the carousel shell pins to the bottom strip, leaving the middle of

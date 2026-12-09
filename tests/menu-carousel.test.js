@@ -1,9 +1,9 @@
-// Map carousel selected-state contract tests (issue #316): black-box
-// HTTP probes for /menu.css plus static scans proving the cards carry a
-// fixed size with an accent selected state, dimmed unselected cards, a
-// `transform` transition, and a per-card best-score line. Mirrors
-// tests/menu-cta.test.js (freePort + spawned server.js + get() +
-// ruleBody/declarationValue helpers).
+// Painted-HD map carousel contract tests (issues #316, #496):
+// black-box HTTP probes for /menu.css plus static scans proving the
+// cards carry a fixed size with a warm selected ring plus soft glow,
+// dimmed unselected cards, a `transform` transition, and a per-card
+// best-score line. Mirrors tests/menu-cta.test.js (freePort + spawned
+// server.js + get() + ruleBody/declarationValue helpers).
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -57,6 +57,13 @@ function declarationValue(body, property) {
   return match === null ? null : match[1].trim();
 }
 
+/** Slice of the painted-HD tail appended by issue #496. */
+function paintedTail(source) {
+  const marker = source.indexOf("Painted-HD menu pass (issue #496)");
+  assert.ok(marker !== -1, "expected the painted-HD tail in menu.css");
+  return source.slice(marker);
+}
+
 before(async () => {
   port = await freePort();
   base = `http://127.0.0.1:${port}`;
@@ -105,14 +112,28 @@ test("HEAD /menu.css returns 200 with a CSS content-type", async () => {
   assert.match(res.headers.get("content-type") || "", /text\/css/);
 });
 
-test("static menu.css gives the selected card a cyan border", () => {
+test("static menu.css gives the selected card a warm ring plus soft glow", () => {
   const source = fs.readFileSync(MENU_CSS, "utf8");
-  const body = ruleBody(source, ".map-card.selected");
+  const tail = paintedTail(source);
+  const at = tail.indexOf("#stage #menu .map-card.selected {");
+  assert.ok(at !== -1, "expected the painted selected-card rule in the tail");
+  const body = tail.slice(tail.indexOf("{", at) + 1, tail.indexOf("}", tail.indexOf("{", at)));
   assert.match(
     declarationValue(body, "border-color") || "",
-    /var\(--color-cyan\)/,
-    "selected rule must set border-color to the cyan token",
+    /var\(--color-warm\)/,
+    "painted selected rule must set the warm ring token",
   );
+  assert.match(
+    declarationValue(body, "box-shadow") || "",
+    /var\(--shadow-warm\)/,
+    "painted selected rule must carry the soft warm glow",
+  );
+  assert.equal(declarationValue(body, "border-image"), "none");
+  const baseAt = tail.indexOf("#stage #menu .map-card {");
+  assert.ok(baseAt !== -1, "expected the painted card base in the tail");
+  const base = tail.slice(tail.indexOf("{", baseAt) + 1, tail.indexOf("}", tail.indexOf("{", baseAt)));
+  assert.match(declarationValue(base, "border-radius") || "", /var\(--radius-12\)|12px/);
+  assert.match(declarationValue(base, "background") || "", /var\(--color-glass\)/);
 });
 
 test("static menu.css gives the selected card a scale transform", () => {

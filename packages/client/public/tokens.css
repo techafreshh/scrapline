@@ -60,9 +60,22 @@
 
   /* Radius scale. */
   --radius-8: 8px;
+  --radius-10: 10px;
   --radius-12: 12px;
+  --radius-14: 14px;
+  --radius-16: 16px;
+
+  /* Painted-HD menu surfaces (issue #496): flat glass over the sliced
+    kit, scoped to #menu only. Glass fill plus hairline plus warm glow
+    plus soft shadow carry the column, CTA, and card depth without
+    pixel frames. Overlays and HUD keep the pixel tokens above. */
+  --color-glass: rgba(13, 20, 36, 0.66);
+  --color-hairline: rgba(148, 163, 184, 0.28);
+  --shadow-soft: 0 12px 32px rgba(2, 6, 18, 0.45);
+  --shadow-warm: 0 0 24px rgba(255, 107, 53, 0.45);
 
   /* Type scale. */
+  --font-ui: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-title: 40px;
   --font-h2: 24px;
   --font-body: 16px;

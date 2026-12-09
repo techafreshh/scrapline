@@ -15,6 +15,7 @@ let port = 0;
 
 const ROOT = path.join(__dirname, "..");
 const MENU_CSS = path.join(ROOT, "packages", "client", "public", "menu.css");
+const SETUP_CSS = path.join(ROOT, "packages", "client", "public", "overlays", "setup.css");
 const CHROME_CSS = path.join(ROOT, "packages", "client", "public", "components", "chrome.css");
 const TOKENS_CSS = path.join(ROOT, "packages", "client", "public", "tokens.css");
 const SRC_HTML = path.join(ROOT, "packages", "client", "index.html");
@@ -176,9 +177,24 @@ test("source index.html nests the arrows and dots inside the carousel", () => {
   const dotHits = source.match(/data-carousel-dot="(kilima|dune|frostbite)"/g) || [];
   assert.equal(dotHits.length, 3, `expected 3 page dots, got ${dotHits.length}`);
   assert.match(source, /data-carousel-dot="kilima"[^>]*aria-selected="true"/);
+  // Pilot fields ride the setup panel (issue #497): the row keeps its
+  // avatar-first order but lives inside #setup, never in the menu column.
   const avatar = source.indexOf('id="profile-avatar"');
   const row = source.indexOf('id="profile-row"');
+  const badge = source.indexOf('id="profile-badge"');
   assert.ok(avatar !== -1 && row !== -1 && avatar > row, "avatar must open the profile row");
+  assert.ok(badge > avatar, "badge must close the profile row");
+  const columnStart = source.indexOf("menu-column");
+  const stageStart = source.indexOf("menu-stage");
+  const columnBlock = source.slice(columnStart, stageStart);
+  assert.ok(!columnBlock.includes('id="profile-row"'), "menu column must not carry the pilot row");
+  const setupStart = source.indexOf('id="setup"');
+  const settingsStart = source.indexOf('id="settings"');
+  const setupBlock = source.slice(setupStart, settingsStart);
+  assert.ok(setupBlock.includes('id="profile-row"'), "setup panel must carry the pilot row");
+  const head = setupBlock.indexOf('id="profile-row"');
+  const rowsAt = setupBlock.indexOf('class="panel-rows"');
+  assert.ok(head !== -1 && rowsAt !== -1 && head < rowsAt, "pilot row must precede the setup rows");
 });
 
 test("source index.html keeps the lockup and the six secondaries", () => {
@@ -190,9 +206,12 @@ test("source index.html keeps the lockup and the six secondaries", () => {
 
 test("static menu.css carries the carousel and avatar boxes on tokens", () => {
   const source = fs.readFileSync(MENU_CSS, "utf8");
-  for (const selector of [".carousel-shell", ".carousel-row", ".carousel-arrow", "#carousel-dots", ".carousel-dot", "#profile-avatar"]) {
+  for (const selector of [".carousel-shell", ".carousel-row", ".carousel-arrow", "#carousel-dots", ".carousel-dot"]) {
     assert.ok(source.includes(selector), `expected ${selector} in menu.css`);
   }
+  const setupCss = fs.readFileSync(SETUP_CSS, "utf8");
+  assert.ok(setupCss.includes("#profile-avatar"), "expected #profile-avatar in setup.css");
+  assert.ok(setupCss.includes("#profile-row"), "expected #profile-row in setup.css");
   assert.match(source, /\[data-theme="dune"\]/);
   assert.match(source, /\[data-theme="frostbite"\]/);
   assert.doesNotMatch(source, /background-image/, "menu.css must never tile an image");

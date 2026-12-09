@@ -182,9 +182,18 @@ test("static index.html paints before the scrim with the hero in the soldier", (
   const flame = source.indexOf('id="menu-flame"');
   assert.ok(soldier !== -1 && hero > soldier && flame > hero, "hero portrait must ride inside the soldier figure");
   const stage = source.indexOf('<div class="menu-stage">');
+  const column = source.indexOf("menu-column");
   const head = source.indexOf('id="menu-scene-title"');
+  const desc = source.indexOf('id="menu-scene-desc"');
+  const quick = source.indexOf('id="quick-play"');
   const carousel = source.indexOf('id="map-carousel"');
-  assert.ok(stage !== -1 && head > stage && carousel > head, "scene title must ride the stage above the carousel");
+  assert.ok(stage !== -1 && carousel > stage, "carousel must stay in the stage");
+  // Scene head rides the column (issue #497): title plus description sit
+  // between the tagline and the CTA, never in the stage track.
+  assert.ok(column !== -1 && head > column, "scene title must ride the menu column");
+  assert.ok(desc > head, "scene description must follow the title");
+  assert.ok(quick > desc, "scene head must sit above Quick Play");
+  assert.ok(head < stage, "scene head must not ride the stage");
 });
 
 test("static menu.css boxes the full-bleed paint layers", () => {

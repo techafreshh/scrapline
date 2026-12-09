@@ -17,6 +17,8 @@ let port = 0;
 
 const ROOT = path.join(__dirname, "..");
 const MENU_CSS = path.join(ROOT, "packages", "client", "public", "menu.css");
+const SETUP_CSS = path.join(ROOT, "packages", "client", "public", "overlays", "setup.css");
+const SRC_HTML = path.join(ROOT, "packages", "client", "index.html");
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -101,8 +103,14 @@ test("GET /menu.css carries the reachability hooks", async () => {
   assert.match(menu.contentType, /text\/css/);
   assert.match(menu.text, /\.menu-cta/);
   assert.match(menu.text, /\.menu-secondary/);
-  assert.match(menu.text, /#profile-row/);
+  assert.match(menu.text, /\.menu-utility-grid/);
   assert.match(menu.text, /#quick-play/);
+  // The pilot row rides the setup panel (issue #497), so its hooks land
+  // on the setup sheet served beside the menu.
+  const setup = await get("/overlays/setup.css");
+  assert.equal(setup.status, 200);
+  assert.match(setup.contentType, /text\/css/);
+  assert.match(setup.text, /#profile-row/);
 });
 
 test("static CTA box fits the 26px label plus chip inside the inner box", () => {
@@ -157,19 +165,53 @@ test("static secondaries keep the 44px floor with a fitting inner box", () => {
   assert.equal(declarationValue(body, "margin-left"), declarationValue(body, "margin-right"));
 });
 
-test("static profile row sits on one baseline grid", () => {
-  const source = fs.readFileSync(MENU_CSS, "utf8");
+test("static setup profile row rides one compact grid", () => {
+  const source = fs.readFileSync(SETUP_CSS, "utf8");
   const row = ruleBody(source, "#profile-row");
   assert.match(declarationValue(row, "display") || "", /grid/);
   assert.match(declarationValue(row, "align-items") || "", /center/);
   assert.match(declarationValue(row, "grid-template-columns") || "", /auto/);
-  const spans = source.match(/grid-row\s*:\s*1 \/ 3/g) || [];
-  assert.ok(spans.length >= 2, `avatar and badge must span both grid rows, got: ${spans.length}`);
-  assert.ok(source.includes("#profile-avatar"), "expected #profile-avatar in menu.css");
-  assert.ok(source.includes("#profile-badge"), "expected #profile-badge in menu.css");
-  const name = ruleBody(source, "#profile-name");
-  assert.equal(declarationValue(name, "grid-row"), "1");
-  assert.ok(source.includes("#profile-palette"), "expected #profile-palette in menu.css");
+  assert.ok(source.includes("#profile-avatar"), "expected #profile-avatar in setup.css");
+  assert.ok(source.includes("#profile-badge"), "expected #profile-badge in setup.css");
+  assert.ok(source.includes("#profile-name"), "expected #profile-name in setup.css");
+  assert.ok(source.includes("#profile-palette"), "expected #profile-palette in setup.css");
+  const badge = ruleBody(source, "#profile-badge");
+  assert.match(declarationValue(badge, "align-self") || "", /center/);
+});
+
+test("static menu.css lays the utilities out as a 2x2 tile grid", () => {
+  const source = fs.readFileSync(MENU_CSS, "utf8");
+  const grid = ruleBody(source, ".menu-utility-grid");
+  assert.equal(declarationValue(grid, "display"), "grid");
+  const columns = declarationValue(grid, "grid-template-columns") || "";
+  assert.ok(/1fr\s+1fr/.test(columns), `utility grid must hold two equal columns, got: ${columns}`);
+  const tile = ruleBody(source, ".menu-utility-grid .menu-secondary");
+  assert.equal(pxNumber(declarationValue(tile, "min-height")), 44);
+});
+
+test("static index.html nests the four utilities in order inside the grid", () => {
+  const source = fs.readFileSync(SRC_HTML, "utf8");
+  const open = source.indexOf("menu-utility-grid");
+  assert.ok(open !== -1, "expected the utility grid wrapper in index.html");
+  const gridBlock = source.slice(open, source.indexOf("</div>", open));
+  const ids = ["challenges-open", "locker-open", "settings-open", "howto-open"];
+  const labels = ["Challenges", "Locker", "Settings", "How to Play"];
+  for (const id of ids) {
+    assert.ok(gridBlock.includes(`id="${id}"`), `grid must hold #${id}`);
+  }
+  for (const label of labels) {
+    assert.ok(gridBlock.includes(`>${label}<`), `grid must keep the ${label} label`);
+  }
+  const online = source.indexOf('id="play-online"');
+  assert.ok(online !== -1 && online < open, "Play online must precede the utility grid");
+  assert.ok(!gridBlock.includes('id="play"'), "Play vs bots must stay outside the grid");
+  assert.ok(!gridBlock.includes('id="play-online"'), "Play online must stay outside the grid");
+  let cursor = online;
+  for (const id of ids) {
+    const at = source.indexOf(`id="${id}"`);
+    assert.ok(at > cursor, `id="${id}" must follow the previous utility in index.html`);
+    cursor = at;
+  }
 });
 
 test("static reachability rules uphold the token/image/stacking bans", () => {
@@ -186,6 +228,8 @@ test("GET /menu.css serves the reachability box", async () => {
   assert.ok(pxNumber(declarationValue(cta, "min-height")) >= 112);
   const qp = ruleBody(menu.text, "#quick-play");
   assert.equal(declarationValue(qp, "margin-left"), "var(--spacing-4)");
-  const row = ruleBody(menu.text, "#profile-row");
+  const setup = await get("/overlays/setup.css");
+  assert.equal(setup.status, 200);
+  const row = ruleBody(setup.text, "#profile-row");
   assert.match(declarationValue(row, "display") || "", /grid/);
 });

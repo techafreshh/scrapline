@@ -1,10 +1,10 @@
-// Art A9 menu type hierarchy + CTA legibility contract tests (issue
-// #381): black-box HTTP probes for /menu.css plus static scans proving
-// the CTA label clears 24px on a flat accent face (edge band only), the
-// wordmark clears 56px as the largest element, the six secondaries clear
-// 16px on one consistent inset, and the panel lands in the 282-333px
-// band at 1280x720. Mirrors tests/menu-cta.test.js (freePort + spawned
-// server.js + get() + ruleBody/declarationValue helpers).
+// Painted-HD menu type + CTA skin contract tests (issues #381, #496):
+// black-box HTTP probes for /menu.css plus static scans proving the CTA
+// label clears 24px on a warm rounded face with no pixel frame, the
+// wordmark clears 56px as the largest element in clean sans type, the
+// six secondaries clear 16px on one consistent inset, and the panel
+// lands in the 282-333px band. Mirrors tests/menu-cta.test.js (freePort
+// + spawned server.js + get() + ruleBody/declarationValue helpers).
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -54,6 +54,13 @@ function ruleBody(source, selector) {
 function declarationValue(body, property) {
   const match = new RegExp(`${property}\\s*:\\s*([^;]+);?`).exec(body);
   return match === null ? null : match[1].trim();
+}
+
+/** Slice of the painted-HD tail appended by issue #496. */
+function paintedTail(source) {
+  const marker = source.indexOf("Painted-HD menu pass (issue #496)");
+  assert.ok(marker !== -1, "expected the painted-HD tail in menu.css");
+  return source.slice(marker);
 }
 
 /** Leading px number of a declaration value (null when not a px size). */
@@ -113,25 +120,89 @@ test("static menu.css sets the CTA label past the 24px floor", () => {
   assert.ok(size >= 24, `CTA label must be >= 24px, got: ${size}px`);
 });
 
-test("static menu.css keeps the CTA face flat (edge band only)", () => {
+test("static menu.css paints the CTA as a warm rounded face with no pixel frame", () => {
   const source = fs.readFileSync(MENU_CSS, "utf8");
-  for (const selector of [".menu-cta", ".menu-cta:hover", ".menu-cta:active"]) {
-    const body = ruleBody(source, selector);
-    const slice = declarationValue(body, "border-image-slice");
-    assert.ok(slice !== null, `${selector} must set border-image-slice`);
-    assert.doesNotMatch(slice, /fill/, `${selector} must drop the fill so the face stays flat`);
+  const tail = paintedTail(source);
+  for (const selector of [
+    "#stage #menu .menu-cta {",
+    "#stage #menu .menu-cta:hover",
+    "#stage #menu .menu-cta:active",
+  ]) {
+    const at = tail.indexOf(selector);
+    assert.ok(at !== -1, `expected ${selector} in the painted-HD tail`);
+    const body = tail.slice(tail.indexOf("{", at) + 1, tail.indexOf("}", tail.indexOf("{", at)));
+    assert.equal(
+      declarationValue(body, "border-image"),
+      "none",
+      `${selector} painted skin must clear the pixel frame`,
+    );
     assert.match(
       declarationValue(body, "background") || "",
       /var\(--accent/,
-      `${selector} face must reference the accent token`,
+      `${selector} painted face must reference the accent token`,
     );
   }
-  const base = ruleBody(source, ".menu-cta");
+  const baseAt = tail.indexOf("#stage #menu .menu-cta {");
+  const base = tail.slice(tail.indexOf("{", baseAt) + 1, tail.indexOf("}", tail.indexOf("{", baseAt)));
   assert.match(
     declarationValue(base, "color") || "",
     /var\(--color-bg/,
-    "CTA ink must reference the dark token for the 12:1 face contrast",
+    "CTA ink must reference the dark token for contrast on the warm face",
   );
+  assert.match(
+    declarationValue(base, "border-radius") || "",
+    /var\(--radius-14\)|14px/,
+    "CTA painted face must round to the 14px token",
+  );
+  const hoverAt = tail.indexOf("#stage #menu .menu-cta:hover");
+  const hover = tail.slice(tail.indexOf("{", hoverAt) + 1, tail.indexOf("}", tail.indexOf("{", hoverAt)));
+  assert.match(
+    declarationValue(hover, "box-shadow") || "",
+    /var\(--shadow-warm\)|255,\s*107,\s*53/,
+    "CTA hover must carry the warm glow token",
+  );
+  const pressAt = tail.indexOf("#stage #menu .menu-cta:active");
+  const press = tail.slice(tail.indexOf("{", pressAt) + 1, tail.indexOf("}", tail.indexOf("{", pressAt)));
+  assert.match(
+    declarationValue(press, "box-shadow") || "",
+    /inset/,
+    "CTA press must keep the inset press shadow",
+  );
+});
+
+test("static menu.css paints the flat-glass column, ghost pills, and muted tip", () => {
+  const source = fs.readFileSync(MENU_CSS, "utf8");
+  const tail = paintedTail(source);
+  const columnAt = tail.indexOf("#stage #menu .menu-column {");
+  assert.ok(columnAt !== -1, "expected the painted column rule in the tail");
+  const column = tail.slice(tail.indexOf("{", columnAt) + 1, tail.indexOf("}", tail.indexOf("{", columnAt)));
+  assert.equal(declarationValue(column, "border-image"), "none");
+  assert.match(declarationValue(column, "border") || "", /var\(--color-hairline\)/);
+  assert.match(declarationValue(column, "background") || "", /var\(--color-glass\)/);
+  assert.match(declarationValue(column, "border-radius") || "", /var\(--radius-16\)|16px/);
+  assert.match(declarationValue(column, "box-shadow") || "", /var\(--shadow-soft\)/);
+  const ghostAt = tail.indexOf("#stage #menu .menu-secondary {");
+  assert.ok(ghostAt !== -1, "expected the painted secondary rule in the tail");
+  const ghost = tail.slice(tail.indexOf("{", ghostAt) + 1, tail.indexOf("}", tail.indexOf("{", ghostAt)));
+  assert.equal(declarationValue(ghost, "border-image"), "none");
+  assert.match(declarationValue(ghost, "background") || "", /transparent/);
+  assert.match(declarationValue(ghost, "border-radius") || "", /var\(--radius-10\)|10px/);
+  const tipAt = tail.indexOf("#stage #menu-tip {");
+  assert.ok(tipAt !== -1, "expected the painted tip rule in the tail");
+  const tip = tail.slice(tail.indexOf("{", tipAt) + 1, tail.indexOf("}", tail.indexOf("{", tipAt)));
+  assert.equal(declarationValue(tip, "border-image"), "none");
+  assert.match(declarationValue(tip, "color") || "", /var\(--color-muted\)/);
+  assert.match(declarationValue(tip, "border-left") || "", /var\(--color-warm\)/);
+  const titleAt = tail.indexOf("#stage #menu .menu-scene-title {");
+  assert.ok(titleAt !== -1, "expected the painted scene title in the tail");
+  const title = tail.slice(tail.indexOf("{", titleAt) + 1, tail.indexOf("}", tail.indexOf("{", titleAt)));
+  assert.match(declarationValue(title, "font-family") || "", /var\(--font-ui\)/);
+  assert.equal(pxNumber(declarationValue(title, "font-size")), 44);
+  assert.equal(declarationValue(title, "letter-spacing"), "-0.5px");
+  assert.match(tail, /#stage #menu #profile-badge\s*\{[^}]*background:\s*var\(--color-warm\)/);
+  assert.match(tail, /#stage #menu #profile-name,[\s\S]*?border-bottom:\s*1px solid var\(--color-hairline\)/);
+  assert.match(tail, /#stage #menu \.carousel-dot\s*\{[^}]*border-radius:\s*50%/);
+  assert.match(tail, /#stage #menu \.map-card\.selected\s*\{[^}]*border-color:\s*var\(--color-warm\)/);
 });
 
 test("static menu.css makes the wordmark the largest element past 56px", () => {
@@ -139,11 +210,21 @@ test("static menu.css makes the wordmark the largest element past 56px", () => {
   const height = pxNumber(declarationValue(ruleBody(source, ".menu-logo"), "min-height"));
   assert.ok(height !== null, "wordmark rule must set min-height");
   assert.ok(height >= 56, `wordmark must be >= 56px tall, got: ${height}px`);
-  const artHeight = pxNumber(
-    (declarationValue(ruleBody(source, ".menu-art-ready .menu-logo"), "background-size") || "").split(/\s+/)[1],
+  const tail = paintedTail(source);
+  const logoAt = tail.indexOf("#stage #menu .menu-logo {");
+  assert.ok(logoAt !== -1, "expected the painted wordmark rule in the tail");
+  const logo = tail.slice(tail.indexOf("{", logoAt) + 1, tail.indexOf("}", tail.indexOf("{", logoAt)));
+  assert.match(
+    declarationValue(logo, "background") || "",
+    /none/,
+    "painted wordmark must clear the art plate for clean sans type",
   );
-  assert.ok(artHeight !== null, "wordmark art must set background-size");
-  assert.ok(artHeight >= 56, `wordmark art must be >= 56px tall, got: ${artHeight}px`);
+  assert.match(
+    declarationValue(logo, "color") || "",
+    /var\(--color-text\)/,
+    "painted wordmark must read in the text token",
+  );
+  assert.match(tail, /font-family:\s*var\(--font-ui\)/, "painted tail must set the UI sans stack");
   const cta = pxNumber(declarationValue(ruleBody(source, ".menu-cta"), "font-size"));
   assert.ok(height > (cta ?? 0), "wordmark box must outscale the CTA label");
 });

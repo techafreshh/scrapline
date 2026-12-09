@@ -561,3 +561,271 @@
 .menu[data-theme="frostbite"] .menu-scrim {
   background: var(--color-scene-frostbite);
 }
+/* Painted-HD menu pass (issue #496): flat glass over the sliced kit.
+  Scoped to #menu only so overlays and HUD keep the pixel kit. This
+  tail wins by later order at #stage scope while the earlier pinned
+  rules stay intact for first-hit probes. Token vars only. */
+#stage #menu,
+#stage #menu h1,
+#stage #menu h2,
+#stage #menu button,
+#stage #menu label,
+#stage #menu input,
+#stage #menu select,
+#stage #menu p,
+#stage #menu span,
+#stage #menu div,
+#stage #menu .menu-logo,
+#stage #menu .menu-tagline,
+#stage #menu .menu-scene-title,
+#stage #menu .menu-scene-desc,
+#stage #menu .menu-cta,
+#stage #menu .menu-secondary,
+#stage #menu #menu-tip,
+#stage #menu #quick-play-chip,
+#stage #menu #profile-badge,
+#stage #menu #profile-name,
+#stage #menu #profile-palette,
+#stage #menu .map-name,
+#stage #menu .map-best,
+#stage #menu .carousel-arrow,
+#stage #menu .carousel-dot {
+  font-family: var(--font-ui);
+}
+/* Painted-HD column (issue #496): hairline glass card with soft depth.
+  Later order clears the sliced frame at equal #stage scope. */
+#stage #menu .menu-column {
+  border-image: none;
+  border-image-source: none;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-glass);
+  border-radius: var(--radius-16);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-soft);
+  image-rendering: auto;
+}
+#stage #menu .menu-column::before {
+  content: none;
+  display: none;
+  background: none;
+}
+/* Painted-HD CTA (issue #496): one warm rounded action with glow hover
+  and inset press. Keeps the 26px label plus chip floor from above. */
+#stage #menu .menu-cta {
+  border-image: none;
+  border-image-source: none;
+  background: var(--accent);
+  color: var(--color-bg);
+  border: 1px solid var(--color-warm);
+  border-radius: var(--radius-14);
+  font-size: 26px;
+  min-height: 116px;
+  box-shadow: var(--shadow-soft);
+  image-rendering: auto;
+}
+#stage #menu .menu-cta:hover {
+  border-image: none;
+  border-image-source: none;
+  background: var(--accent);
+  color: var(--color-bg);
+  border-color: var(--color-warm);
+  box-shadow: var(--shadow-warm);
+  filter: none;
+}
+#stage #menu .menu-cta:active {
+  border-image: none;
+  border-image-source: none;
+  background: var(--accent);
+  color: var(--color-bg);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+  transform: translateY(1px);
+  filter: brightness(0.92);
+}
+#stage #menu .menu-cta:focus-visible {
+  border-image: none;
+  border-image-source: none;
+  outline: 2px solid var(--color-warm);
+  outline-offset: 2px;
+}
+#stage #menu #quick-play-chip {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-bg);
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  color: var(--color-text);
+  image-rendering: auto;
+}
+/* Painted-HD secondaries (issue #496): transparent ghost pills with a
+  hairline ring and a soft glass hover. */
+#stage #menu .menu-secondary {
+  border-image: none;
+  border-image-source: none;
+  background: transparent;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-10);
+  color: var(--color-text);
+  box-shadow: none;
+  image-rendering: auto;
+}
+#stage #menu .menu-secondary:hover {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-glass);
+  border-color: var(--color-text);
+  box-shadow: none;
+  filter: none;
+}
+#stage #menu .menu-secondary:active {
+  border-image: none;
+  border-image-source: none;
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+/* Painted-HD cards (issue #496): flat glass thumbs with no pixel mat.
+  Selected keeps the warm ring plus soft glow, rest stay dimmed. */
+#stage #menu .map-card {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-glass);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-12);
+  opacity: 0.62;
+  box-shadow: none;
+  outline: none;
+  filter: none;
+  image-rendering: auto;
+}
+#stage #menu .map-card:hover {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-glass);
+  border-color: var(--color-text);
+  filter: none;
+}
+#stage #menu .map-card.selected {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-glass);
+  border-color: var(--color-warm);
+  opacity: 1;
+  transform: scale(1.05);
+  box-shadow: var(--shadow-warm);
+  outline: none;
+}
+#stage #menu .map-card .map-thumb {
+  border-radius: var(--radius-8);
+}
+/* Painted-HD carousel (issue #496): circular ghost controls with
+  token dots. Pixel glyph art stays hidden. */
+#stage #menu .carousel-arrow {
+  border-image: none;
+  border-image-source: none;
+  background: transparent;
+  border: 1px solid var(--color-hairline);
+  border-radius: 50%;
+  color: var(--color-text);
+  image-rendering: auto;
+}
+#stage #menu .carousel-arrow:hover {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-glass);
+  border-color: var(--color-text);
+  color: var(--color-text);
+  filter: none;
+}
+#stage #menu.menu-art-ready #carousel-prev,
+#stage #menu.menu-art-ready #carousel-next {
+  background: transparent;
+  color: var(--color-text);
+}
+#stage #menu .carousel-glyph-img,
+#stage #menu .carousel-dot-img {
+  display: none;
+}
+#stage #menu #carousel-prev::before {
+  content: "<";
+  font-family: var(--font-ui);
+}
+#stage #menu #carousel-next::before {
+  content: ">";
+  font-family: var(--font-ui);
+}
+#stage #menu .carousel-dot {
+  border-image: none;
+  border-image-source: none;
+  background: transparent;
+  border: 1px solid var(--color-hairline);
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  image-rendering: auto;
+}
+#stage #menu .carousel-dot[aria-selected="true"] {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-warm);
+  border-color: var(--color-warm);
+  box-shadow: var(--shadow-warm);
+}
+/* Painted-HD profile (issue #496): underline fields plus a warm pill. */
+#stage #menu #profile-name,
+#stage #menu #profile-palette {
+  border-image: none;
+  border-image-source: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--color-hairline);
+  border-radius: 0;
+  color: var(--color-text);
+  image-rendering: auto;
+}
+#stage #menu #profile-name:focus,
+#stage #menu #profile-palette:focus {
+  border-bottom-color: var(--color-warm);
+  outline: none;
+}
+#stage #menu #profile-badge {
+  border-image: none;
+  border-image-source: none;
+  background: var(--color-warm);
+  border: 1px solid var(--color-warm);
+  border-radius: 999px;
+  color: var(--color-bg);
+  image-rendering: auto;
+}
+/* Painted-HD tip (issue #496): plain muted line with a small warm bar. */
+#stage #menu-tip {
+  border-image: none;
+  border-image-source: none;
+  background: transparent;
+  border: 0;
+  border-left: 3px solid var(--color-warm);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--color-muted);
+}
+/* Painted-HD wordmark and scene head (issue #496): clean sans type with
+  no art plate behind the logo. */
+#stage #menu .menu-logo {
+  background: none;
+  color: var(--color-text);
+}
+#stage #menu.menu-art-ready .menu-logo {
+  background: none;
+  color: var(--color-text);
+}
+#stage #menu .menu-scene-title {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 44px;
+  letter-spacing: -0.5px;
+  color: var(--color-text);
+}
+#stage #menu .menu-scene-desc {
+  font-family: var(--font-ui);
+  color: var(--color-muted);
+}

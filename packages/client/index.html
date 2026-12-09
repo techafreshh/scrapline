@@ -1048,26 +1048,19 @@
         <div class="sl-panel menu-column">
         <h1 class="menu-logo">Scrapline</h1>
         <p class="menu-tagline">deterministic jetpack arena</p>
-        <div id="profile-row">
-          <span id="profile-avatar" role="img" aria-label="Pilot avatar"></span>
-          <label for="profile-name">Pilot</label>
-          <input id="profile-name" maxlength="16" placeholder="You" autocomplete="off" />
-          <label for="profile-palette">Color</label>
-          <select id="profile-palette">
-            <option value="#00E5FF">#00E5FF</option>
-            <option value="#FF6B35">#FF6B35</option>
-            <option value="#A3E635">#A3E635</option>
-            <option value="#C084FC">#C084FC</option>
-          </select>
-          <span id="profile-badge">Lv 1</span>
+        <div class="menu-scene-head">
+        <h2 id="menu-scene-title" class="menu-scene-title">Kilima Outpost</h2>
+        <p id="menu-scene-desc" class="menu-scene-desc">Dusk-savanna ruins strung with cranes and acacias.</p>
         </div>
         <button id="quick-play" class="sl-btn menu-cta">Quick Play<span id="quick-play-chip">3 bots · normal · first to 25 · 5 min</span></button>
         <button id="play" class="sl-btn menu-secondary">Play vs bots</button>
         <button id="play-online" class="sl-btn menu-secondary">Play online</button>
+        <div class="menu-utility-grid">
         <button id="challenges-open" class="sl-btn menu-secondary">Challenges</button>
         <button id="locker-open" class="sl-btn menu-secondary">Locker</button>
         <button id="settings-open" class="sl-btn menu-secondary">Settings</button>
         <button id="howto-open" class="sl-btn menu-secondary">How to Play</button>
+        </div>
         <div id="challenges-panel" style="display: none">
           <span id="challenges-title">Daily Challenges</span>
           <div class="challenge-row" data-challenge="rifle-5" data-done="false"><span class="challenge-icon" data-icon="rifle-5" aria-hidden="true"><img class="challenge-icon-img" data-src="./assets/atlas/icons/challenge-headshot.png" alt="challenge icon"></span><span class="challenge-main"><span class="challenge-label">Score 5 rifle kills</span><span class="challenge-bar" aria-hidden="true"><span class="challenge-fill" style="width: 0%"></span></span></span><span class="challenge-progress">0/5</span><span class="challenge-reward">30 XP</span><span class="challenge-check" aria-hidden="true"><img class="challenge-check-img" data-src="./assets/atlas/icons/glyph-check.png" alt="done"></span></div>
@@ -1094,10 +1087,6 @@
         </div>
         <div class="menu-stage">
         <div id="menu-scene" aria-hidden="true"><div id="menu-soldier"><img id="menu-hero-img" class="menu-hero-img" data-src="./assets/atlas/characters/soldier_jump.png" alt="" /><div id="menu-flame"></div></div></div>
-        <div class="menu-scene-head">
-        <h2 id="menu-scene-title" class="menu-scene-title">Kilima Outpost</h2>
-        <p id="menu-scene-desc" class="menu-scene-desc">Dusk-savanna ruins strung with cranes and acacias.</p>
-        </div>
         <div class="carousel-shell">
         <div id="map-carousel" role="listbox" aria-label="Choose arena">
         <div class="carousel-row">
@@ -1121,6 +1110,19 @@
       <div id="setup" style="display: none">
         <div class="sl-panel">
         <div class="panel-head"><h2>Match setup</h2><button id="setup-close" class="sl-btn panel-close" type="button">Close</button></div>
+        <div id="profile-row">
+          <span id="profile-avatar" role="img" aria-label="Pilot avatar"></span>
+          <label for="profile-name">Pilot</label>
+          <input id="profile-name" maxlength="16" placeholder="You" autocomplete="off" />
+          <label for="profile-palette">Color</label>
+          <select id="profile-palette">
+            <option value="#00E5FF">#00E5FF</option>
+            <option value="#FF6B35">#FF6B35</option>
+            <option value="#A3E635">#A3E635</option>
+            <option value="#C084FC">#C084FC</option>
+          </select>
+          <span id="profile-badge">Lv 1</span>
+        </div>
         <div class="panel-rows">
         <div class="setup-row bots-row">
           <span class="row-label">Bots</span>

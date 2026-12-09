@@ -296,11 +296,11 @@ export function awardMatchXp(profile: unknown, result: MatchResult): Profile {
   return { ...base, xp: base.xp + xpForMatch(result) };
 }
 
-/** Menu badge element id (child of #menu). */
+/** Menu badge element id (child of #profile-row in #setup). */
 export const PROFILE_BADGE_ID = "profile-badge";
-/** Profile name input id (child of #menu). */
+/** Profile name input id (child of #profile-row in #setup). */
 export const PROFILE_NAME_ID = "profile-name";
-/** Profile palette select id (child of #menu). */
+/** Profile palette select id (child of #profile-row in #setup). */
 export const PROFILE_PALETTE_ID = "profile-palette";
 
 /** Live binder state returned by bindProfile. */
@@ -393,7 +393,8 @@ function mirrorProfile(profile: Profile, badge: string): void {
 }
 
 /**
- * Ensure the menu level badge exists as a child of #menu. Creates
+ * Ensure the level badge exists as a child of #profile-row (falling back
+ * to #setup, then #menu for shorn documents). Creates
  * `<span id="profile-badge">` on first call (idempotent, prepend-safe);
  * missing parents or shorn documents read null instead of throwing.
  */
@@ -403,8 +404,16 @@ export function ensureProfileBadge(doc: Document): unknown {
     if (existing !== null && typeof existing === "object") {
       return existing;
     }
+    const row = byId(doc, "profile-row");
+    const setup = byId(doc, "setup");
     const menu = byId(doc, "menu");
-    if (menu === null || typeof menu !== "object") {
+    const parent =
+      row !== null && typeof row === "object"
+        ? row
+        : setup !== null && typeof setup === "object"
+          ? setup
+          : menu;
+    if (parent === null || typeof parent !== "object") {
       return null;
     }
     const creator = (doc as unknown as { createElement?: unknown }).createElement;
@@ -427,15 +436,15 @@ export function ensureProfileBadge(doc: Document): unknown {
       // Id assignment best-effort: the text update below still lands.
     }
     try {
-      const appender = (menu as { appendChild?: unknown }).appendChild;
+      const appender = (parent as { appendChild?: unknown }).appendChild;
       if (typeof appender !== "function") {
         return null;
       }
-      const prepender = (menu as { prepend?: unknown }).prepend;
+      const prepender = (parent as { prepend?: unknown }).prepend;
       if (typeof prepender === "function") {
-        (prepender as (kid: unknown) => void).call(menu, badge);
+        (prepender as (kid: unknown) => void).call(parent, badge);
       } else {
-        (appender as (kid: unknown) => void).call(menu, badge);
+        (appender as (kid: unknown) => void).call(parent, badge);
       }
       return badge;
     } catch {

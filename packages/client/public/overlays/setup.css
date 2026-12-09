@@ -109,3 +109,56 @@
   font-size: var(--font-body);
   font-weight: bold;
 }
+/* Compact pilot row (issue #497): the menu pilot fields ride the top of
+  the setup panel as one horizontal row (avatar, name, palette, badge)
+  between the header and the scrolling rows. The single-row grid mirrors
+  the old menu baseline-grid idiom, tightened to the 640px panel cap with
+  spacing tokens only; boxes stay owned here while the avatar bust and
+  field bevels stay in chrome.css. */
+#stage #setup #profile-row,
+#setup #profile-row {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto 1fr auto;
+  align-items: center;
+  column-gap: var(--spacing-8);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-8) var(--spacing-12);
+  font-family: var(--font-ui);
+  font-size: var(--font-label);
+  color: var(--color-text);
+}
+#stage #setup #profile-avatar,
+#setup #profile-avatar {
+  width: 75px;
+  height: 82px;
+  box-sizing: border-box;
+  background-color: var(--color-bg);
+  background-repeat: no-repeat;
+  align-self: center;
+}
+#stage #setup #profile-name,
+#setup #profile-name,
+#stage #setup #profile-palette,
+#setup #profile-palette {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--color-hairline);
+  border-image: none;
+  border-radius: 0;
+  color: var(--color-text);
+}
+#stage #setup #profile-name:focus,
+#setup #profile-name:focus,
+#stage #setup #profile-palette:focus,
+#setup #profile-palette:focus {
+  border-bottom-color: var(--color-warm);
+  outline: none;
+}
+#stage #setup #profile-badge,
+#setup #profile-badge {
+  align-self: center;
+  white-space: nowrap;
+}

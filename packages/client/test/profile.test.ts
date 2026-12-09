@@ -262,6 +262,25 @@ describe("profile badge binder", () => {
     expect(badge.style["backgroundColor"]).toBe("#FF6B35");
   });
 
+  it("prefers #profile-row, then #setup, then #menu as the badge parent", () => {
+    const rowDoc = makeDoc(["setup", "profile-row"]);
+    const rowBadge = ensureProfileBadge(
+      rowDoc as unknown as Document,
+    ) as unknown as FakeEl;
+    expect(rowBadge).not.toBeNull();
+    expect(
+      (rowDoc.elements.get("profile-row") as FakeEl).children,
+    ).toContain(rowBadge);
+    const setupDoc = makeDoc(["setup"]);
+    const setupBadge = ensureProfileBadge(
+      setupDoc as unknown as Document,
+    ) as unknown as FakeEl;
+    expect(setupBadge).not.toBeNull();
+    expect((setupDoc.elements.get("setup") as FakeEl).children).toContain(
+      setupBadge,
+    );
+  });
+
   it("reads Lv 3 from a seeded level-only profile", () => {
     const doc = makeDoc();
     expect(

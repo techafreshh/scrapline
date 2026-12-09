@@ -236,11 +236,17 @@
 .sl-checkbox.checked {
   background-image: url("../assets/atlas/ui/checkbox.checked.png");
 }
-/* Text fields and selects: the recessed plate with an 8px slice. */
+/* Text fields and selects: the recessed plate with an 8px slice. The pilot
+  name/palette ride the setup panel (issue #497), so the setup scope is
+  pinned explicitly even though the bare ids already match anywhere. */
 #stage #profile-name,
 #profile-name,
+#stage #setup #profile-name,
+#setup #profile-name,
 #stage #profile-palette,
 #profile-palette,
+#stage #setup #profile-palette,
+#setup #profile-palette,
 #stage #cos-helmet,
 #cos-helmet,
 #stage #cos-visor,
@@ -1159,9 +1165,14 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: inset 4px 0 0 var(--color-cyan);
 }
 /* Profile row: the ME-07 avatar bust plus the field bevel on the name
-  and palette plates (the Lv badge keeps the shared chip plate). */
+  and palette plates (the Lv badge keeps the shared chip plate). The row
+  rides the top of the setup panel (issue #497), so the bust selectors
+  cover #setup as well as the legacy #menu scope; boxes stay owned by
+  setup.css. */
 #stage #menu #profile-avatar,
-#menu #profile-avatar {
+#menu #profile-avatar,
+#stage #setup #profile-avatar,
+#setup #profile-avatar {
   background-color: var(--color-bg);
   background-image: url("../assets/ui/menu-avatar.png");
   background-size: 75px 82px;
